@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from datetime import date
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+# ── Source audit enum ───────────────────────────────────────────
+
+class Source(str, Enum):
+    """Origin of the atom — cheap, useful for verifier trust weighting."""
+    RESUME = "resume"
+    LINKEDIN = "linkedin"
+    INTERVIEW = "interview"
+    SELF_REPORTED = "self_reported"
+    IMPORTED = "imported"
+    OTHER = "other"
+
+
+# ── Claim components ─────────────────────────────────────────────
+
+class Metric(BaseModel):
+    """A quantified outcome. Structured so the verifier compares numbers, not substrings."""
+    value: float
+    unit: str              # "%", "$", "ms", "users", "hrs/week", "GPA", ...
+    description: str       # what the number measures, e.g. "p95 latency reduction"
+
+
+# ── Context variants (discriminated union on `kind`) ────────────
+
+class ExperienceContext(BaseModel):
+    kind: Literal["experience"]
+    employer: str
+    role_title: str
+    start_date: date
+    end_date: date | None = None   # None => current role
+    location: str | None = None
+
+    @field_validator("end_date")
+    @classmethod
+    def _end_after_start(cls, v, info):
+        start = info.data.get("start_date")
+        if v and start and v < start:
+            raise ValueError("end_date must be on/after start_date")
+        return v
+
+
+class EducationContext(BaseModel):
+    kind: Literal["education"]
+    institution: str
+    degree: str
+    field_of_study: str
+    start_date: date
+    end_date: date | None = None
+    gpa: float | None = None
+
+
+class ProjectContext(BaseModel):
+    kind: Literal["project"]
+    project_name: str
+    link: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+AtomContext = ExperienceContext | EducationContext | ProjectContext
+
+
+# ── The atom ────────────────────────────────────────────────────
+
+class Atom(BaseModel):
+    """One small, individually-embeddable career claim."""
+    id: str
+    context: AtomContext = Field(discriminator="kind")
+    action: str                            # what was done — the generative source
+    tools: list[str] = Field(default_factory=list)
+    metrics: list[Metric] = Field(default_factory=list)   # empty => unquantified claim
+    detail: str | None = None           # nuance the bullet must not contradict
+    source: Source = Source.SELF_REPORTED  # audit trail for verifier trust weighting
+    created_at: date
+    updated_at: date
+
+    @field_validator("metrics")
+    @classmethod
+    def _keep_atoms_atomic(cls, v):
+        # Discipline guardrail: more than 2 metrics means this is a paragraph,
+        # not an atom. Split it into smaller atoms.
+        if len(v) > 2:
+            raise ValueError(
+                f"Atom has {len(v)} metrics — split it into smaller atoms (max 2)"
+            )
+        return v
+
+
+# ── API request/response models ────────────────────────────────
+
+class AtomCreate(BaseModel):
+    """Input for creating a new atom (id generated server-side)."""
+    context: AtomContext = Field(discriminator="kind")
+    action: str
+    tools: list[str] = Field(default_factory=list)
+    metrics: list[Metric] = Field(default_factory=list)
+    detail: str | None = None
+    source: Source = Source.SELF_REPORTED
+
+
+class AtomUpdate(BaseModel):
+    """Input for updating an atom (all fields optional)."""
+    context: AtomContext | None = Field(default=None, discriminator="kind")
+    action: str | None = None
+    tools: list[str] | None = None
+    metrics: list[Metric] | None = None
+    detail: str | None = None
+    source: Source | None = None
+
+
+class AtomResponse(Atom):
+    """Atom with server-generated fields."""
+    created_at: date
+    updated_at: date
+
+    model_config = ConfigDict(from_attributes=True)
