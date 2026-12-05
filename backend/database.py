@@ -1,5 +1,4 @@
 from __future__ import annotations
-from contextlib import asynccontextmanager
 from sqlmodel import SQLModel
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
@@ -27,8 +26,7 @@ async def init_db() -> None:
         await conn.run_sync(SQLModel.metadata.create_all)
 
 
-@asynccontextmanager
-async def get_session() -> AsyncSession:
+async def get_session():
     """FastAPI dependency: yields a DB session."""
     async with async_session_maker() as session:
         try:

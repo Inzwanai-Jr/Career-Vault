@@ -59,8 +59,8 @@ async def list_atoms(
         stmt = stmt.where(AtomTable.source == source.value)
     if context_kind:
         stmt = stmt.where(AtomTable.context_kind == context_kind)
-    result = await session.exec(stmt)
-    atoms = result.all()
+    result = await session.execute(stmt)
+    atoms = result.scalars().all()
     return [a.to_schema() for a in atoms]
 
 

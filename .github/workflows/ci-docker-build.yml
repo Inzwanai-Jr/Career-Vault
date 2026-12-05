@@ -19,6 +19,20 @@ jobs:
           - name: frontend
             context: ./frontend
             file: ./frontend/Dockerfile
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16-trixie
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: career_vault
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d career_vault"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -50,14 +64,18 @@ jobs:
 
       - name: Smoke test backend
         if: matrix.name == 'backend'
+        env:
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/career_vault
         run: |
           # 1. Verify application code & dependencies import without syntax/module errors
           docker run --rm --entrypoint="" ${{ matrix.name }}:ci-test python -c "from main import app"
 
-          # 2. Start the real container (pass dummy env vars if your app requires them on boot)
-          CID=$(docker run -d -p 8000:8000 ${{ matrix.name }}:ci-test)
+          # 2. Start the real container with database connection
+          CID=$(docker run -d -p 8000:8000 \
+            -e DATABASE_URL=postgresql+asyncpg://postgres:postgres@host.docker.internal:5432/career_vault \
+            ${{ matrix.name }}:ci-test)
           trap 'docker logs "$CID"; docker rm -f "$CID"' EXIT
 
-          # 3. Wait up to 15s for the health endpoint (adjust /health or /docs to your route)
-          timeout 15 bash -c 'until curl -sf http://localhost:8000/health; do sleep 1; done'
+          # 3. Wait up to 30s for the health endpoint (adjust /health or /docs to your route)
+          timeout 30 bash -c 'until curl -sf http://localhost:8000/health; do sleep 1; done'
           echo "Backend health check passed"

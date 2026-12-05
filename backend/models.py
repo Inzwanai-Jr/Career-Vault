@@ -56,10 +56,10 @@ class AtomTable(SQLModel, table=True):
 
         return cls(
             context_kind=atom_create.context.kind,
-            context_json=atom_create.context.model_dump(),
+            context_json=atom_create.context.model_dump(mode="json"),
             action=atom_create.action,
             tools=atom_create.tools,
-            metrics=[m.model_dump() for m in atom_create.metrics],
+            metrics=[m.model_dump(mode="json") for m in atom_create.metrics],
             detail=atom_create.detail,
             source=atom_create.source.value,
         )
