@@ -1,20 +1,16 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Depends, Query
-from sqlmodel import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from config import settings
-from database import init_db, SessionDep
+from database import SessionDep, init_db
+from fastapi import FastAPI, HTTPException
 from models import AtomTable
 from schemas import (
     AtomCreate,
-    AtomUpdate,
     AtomResponse,
+    AtomUpdate,
     Source,
 )
-
+from sqlmodel import select
 
 app = FastAPI(title="Career Vault API")
 

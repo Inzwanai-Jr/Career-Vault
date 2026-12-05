@@ -1,10 +1,9 @@
 from __future__ import annotations
-from sqlmodel import SQLModel
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
-from sqlalchemy.pool import NullPool
 
 from config import settings
-
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+from sqlmodel import SQLModel
 
 # Async engine (NullPool for serverless-friendly connection handling)
 engine = create_async_engine(
@@ -41,6 +40,7 @@ async def get_session():
 
 # FastAPI dependency type alias
 from typing import Annotated
+
 from fastapi import Depends
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]

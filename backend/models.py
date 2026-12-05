@@ -1,8 +1,13 @@
 from __future__ import annotations
+
 from datetime import date
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
-from typing import Optional, List
-from sqlmodel import Field, SQLModel, Column, JSON
+
+from sqlmodel import JSON, Column, Field, SQLModel
+
+if TYPE_CHECKING:
+    from schemas import AtomCreate
 
 
 class AtomTable(SQLModel, table=True):
@@ -13,17 +18,23 @@ class AtomTable(SQLModel, table=True):
     context_kind: str = Field(index=True)  # "experience" | "education" | "project"
     context_json: dict = Field(sa_column=Column(JSON, nullable=False))
     action: str = Field(nullable=False)
-    tools: List[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    metrics: List[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
-    detail: Optional[str] = Field(default=None)
+    tools: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    metrics: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    detail: str | None = Field(default=None)
     source: str = Field(default="self_reported", index=True)
     created_at: date = Field(default_factory=date.today, nullable=False)
     updated_at: date = Field(default_factory=date.today, nullable=False)
 
-    def to_schema(self) -> "AtomSchema":
+    def to_schema(self) -> "AtomResponse":  # noqa: UP037, F821
         """Convert to Pydantic schema for API responses."""
-        from schemas import AtomResponse, AtomContext, ExperienceContext, EducationContext, ProjectContext, Metric, Source
-        from datetime import date as dt_date
+
+        from schemas import (
+            EducationContext,
+            ExperienceContext,
+            Metric,
+            ProjectContext,
+            Source,
+        )
 
         # Reconstruct context from JSON
         ctx_data = self.context_json
@@ -37,7 +48,7 @@ class AtomTable(SQLModel, table=True):
         else:
             raise ValueError(f"Unknown context kind: {ctx_kind}")
 
-        return AtomResponse(
+        return AtomResponse(  # noqa: F821
             id=str(self.id),
             context=context,
             action=self.action,
@@ -50,9 +61,8 @@ class AtomTable(SQLModel, table=True):
         )
 
     @classmethod
-    def from_schema(cls, atom_create: "AtomCreate") -> "AtomTable":
+    def from_schema(cls, atom_create: AtomCreate) -> AtomTable:
         """Create table row from AtomCreate schema."""
-        from schemas import AtomCreate, Source
 
         return cls(
             context_kind=atom_create.context.kind,

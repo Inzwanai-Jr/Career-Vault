@@ -1,19 +1,17 @@
-from logging.config import fileConfig
 import sys
+from logging.config import fileConfig
 from pathlib import Path
 
 # Add backend to path for imports
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
+from alembic import context
+from config import settings
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.ext.asyncio import AsyncEngine
-
-from alembic import context
+from sqlmodel import SQLModel
 
 # Import our models and config
-from models import AtomTable
-from sqlmodel import SQLModel
-from config import settings
 
 # this is the Alembic Config object
 config = context.config
