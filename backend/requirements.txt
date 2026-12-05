@@ -14,9 +14,13 @@ packaging==26.3
 pluggy==1.7.0
 pydantic==2.14.3
 pydantic_core==2.50.4
+pydantic-settings==2.10.1
 Pygments==2.21.0
 pytest==9.2.0
 ruff==0.17.5
+sqlmodel==0.0.22
+asyncpg==0.29.0
+alembic==1.13.1
 starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0

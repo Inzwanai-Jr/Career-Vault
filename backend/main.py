@@ -1,20 +1,27 @@
 from datetime import date
-from uuid import uuid4
+from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Query
+from sqlmodel import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import settings
+from database import init_db, SessionDep
+from models import AtomTable
 from schemas import (
-    Atom,
     AtomCreate,
-    AtomResponse,
     AtomUpdate,
+    AtomResponse,
     Source,
 )
 
+
 app = FastAPI(title="Career Vault API")
 
-# In-memory store (replace with DB later)
-_atoms: dict[str, Atom] = {}
+
+@app.on_event("startup")
+async def startup():
+    await init_db()
 
 
 @app.get("/health")
@@ -25,54 +32,73 @@ def health_check():
 # ── Atom CRUD ───────────────────────────────────────────────────
 
 @app.post("/atoms", response_model=AtomResponse, status_code=201)
-def create_atom(atom_in: AtomCreate):
-    atom_id = str(uuid4())
-    now = date.today()
-    atom = Atom(
-        id=atom_id,
-        **atom_in.model_dump(),
-        created_at=now,
-        updated_at=now,
-    )
-    _atoms[atom_id] = atom
-    return atom
+async def create_atom(atom_in: AtomCreate, session: SessionDep):
+    atom = AtomTable.from_schema(atom_in)
+    session.add(atom)
+    await session.flush()
+    await session.refresh(atom)
+    return atom.to_schema()
 
 
 @app.get("/atoms/{atom_id}", response_model=AtomResponse)
-def get_atom(atom_id: str):
-    atom = _atoms.get(atom_id)
+async def get_atom(atom_id: UUID, session: SessionDep):
+    atom = await session.get(AtomTable, atom_id)
     if not atom:
         raise HTTPException(status_code=404, detail="Atom not found")
-    return atom
+    return atom.to_schema()
 
 
 @app.get("/atoms", response_model=list[AtomResponse])
-def list_atoms(
+async def list_atoms(
+    session: SessionDep,
     source: Source | None = None,
     context_kind: str | None = None,
 ):
-    results = list(_atoms.values())
+    stmt = select(AtomTable)
     if source:
-        results = [a for a in results if a.source == source]
+        stmt = stmt.where(AtomTable.source == source.value)
     if context_kind:
-        results = [a for a in results if a.context.kind == context_kind]
-    return results
+        stmt = stmt.where(AtomTable.context_kind == context_kind)
+    result = await session.exec(stmt)
+    atoms = result.all()
+    return [a.to_schema() for a in atoms]
 
 
 @app.patch("/atoms/{atom_id}", response_model=AtomResponse)
-def update_atom(atom_id: str, atom_in: AtomUpdate):
-    atom = _atoms.get(atom_id)
+async def update_atom(atom_id: UUID, atom_in: AtomUpdate, session: SessionDep):
+    atom = await session.get(AtomTable, atom_id)
     if not atom:
         raise HTTPException(status_code=404, detail="Atom not found")
+
     update_data = atom_in.model_dump(exclude_unset=True)
+
+    # Handle context specially (need to update both context_kind and context_json)
+    if "context" in update_data:
+        ctx = update_data.pop("context")
+        atom.context_kind = ctx.kind
+        atom.context_json = ctx.model_dump()
+
+    # Handle metrics
+    if "metrics" in update_data:
+        atom.metrics = [m.model_dump() for m in update_data.pop("metrics")]
+
+    # Handle source enum
+    if "source" in update_data and update_data["source"] is not None:
+        atom.source = update_data.pop("source").value
+
     for field, value in update_data.items():
         setattr(atom, field, value)
+
     atom.updated_at = date.today()
-    return atom
+    session.add(atom)
+    await session.flush()
+    await session.refresh(atom)
+    return atom.to_schema()
 
 
 @app.delete("/atoms/{atom_id}", status_code=204)
-def delete_atom(atom_id: str):
-    if atom_id not in _atoms:
+async def delete_atom(atom_id: UUID, session: SessionDep):
+    atom = await session.get(AtomTable, atom_id)
+    if not atom:
         raise HTTPException(status_code=404, detail="Atom not found")
-    del _atoms[atom_id]
+    await session.delete(atom)
