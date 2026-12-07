@@ -1,8 +1,10 @@
 from datetime import date
 from uuid import UUID
 
-from database import SessionDep, init_db
 from fastapi import FastAPI, HTTPException
+from sqlmodel import select
+
+from database import SessionDep, init_db
 from models import AtomTable
 from schemas import (
     AtomCreate,
@@ -10,7 +12,6 @@ from schemas import (
     AtomUpdate,
     Source,
 )
-from sqlmodel import select
 
 app = FastAPI(title="Career Vault API")
 

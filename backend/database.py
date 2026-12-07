@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from config import settings
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
+
+from config import settings
 
 # Async engine (NullPool for serverless-friendly connection handling)
 engine = create_async_engine(
