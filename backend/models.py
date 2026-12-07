@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+import sqlalchemy as sa
 from sqlmodel import JSON, Column, Field, SQLModel
 
 if TYPE_CHECKING:
@@ -73,3 +74,16 @@ class AtomTable(SQLModel, table=True):
             detail=atom_create.detail,
             source=atom_create.source.value,
         )
+
+
+class AtomEmbeddingTable(SQLModel, table=True):
+    """Vector embedding for an atom — enables semantic search (pgvector)."""
+    __tablename__ = "atom_embeddings"
+
+    atom_id: UUID = Field(foreign_key="atoms.id", primary_key=True, ondelete="CASCADE")
+    embedding: str = Field(sa_column=Column(sa.Text, nullable=False))  # vector(1536) as text
+    model_version: str = Field(max_length=64, nullable=False)
+    content_hash: str = Field(max_length=64, nullable=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), nullable=False)
+
+    # Note: HNSW index created via migration (not supported declaratively in SQLModel)
