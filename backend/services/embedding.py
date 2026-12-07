@@ -1,0 +1,76 @@
+"""OpenAI embedding service for career claim verification."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Final
+
+from openai import AsyncOpenAI
+
+from config import settings
+
+# Model constant — single source of truth for embedding dimensions
+EMBEDDING_MODEL: Final[str] = "text-embedding-3-small"
+EMBEDDING_DIMENSIONS: Final[int] = 1536
+
+
+@lru_cache(maxsize=1)
+def get_openai_client() -> AsyncOpenAI:
+    """Create and cache the AsyncOpenAI client."""
+    if not settings.openai_api_key:
+        raise RuntimeError("OPENAI_API_KEY not set in environment")
+    return AsyncOpenAI(api_key=settings.openai_api_key)
+
+
+async def embed_text(text: str) -> list[float]:
+    """
+    Generate embedding for a single text using text-embedding-3-small.
+
+    Returns list of 1536 floats (the embedding vector).
+    """
+    client = get_openai_client()
+    response = await client.embeddings.create(
+        model=EMBEDDING_MODEL,
+        input=text,
+        dimensions=EMBEDDING_DIMENSIONS,
+    )
+    return response.data[0].embedding
+
+
+async def embed_texts(texts: list[str]) -> list[list[float]]:
+    """
+    Generate embeddings for multiple texts in a single API call.
+
+    More efficient than calling embed_text repeatedly.
+    """
+    if not texts:
+        return []
+
+    client = get_openai_client()
+    response = await client.embeddings.create(
+        model=EMBEDDING_MODEL,
+        input=texts,
+        dimensions=EMBEDDING_DIMENSIONS,
+    )
+    return [item.embedding for item in response.data]
+
+
+def format_embedding_for_storage(embedding: list[float]) -> str:
+    """
+    Convert embedding list to pgvector-compatible TEXT format.
+
+    pgvector expects: '[0.1,0.2,0.3,...]' (no spaces after commas)
+    """
+    return "[" + ",".join(f"{x:.6f}" for x in embedding) + "]"
+
+
+def parse_embedding_from_storage(embedding_str: str) -> list[float]:
+    """
+    Parse pgvector TEXT format back to list of floats.
+
+    Handles both '[0.1,0.2,...]' and '0.1,0.2,...' formats.
+    """
+    s = embedding_str.strip()
+    if s.startswith("[") and s.endswith("]"):
+        s = s[1:-1]
+    return [float(x) for x in s.split(",")]

@@ -121,3 +121,39 @@ class AtomResponse(Atom):
     updated_at: date
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── Verifier request/response ──────────────────────────────────────
+
+class VerifyRequest(BaseModel):
+    """Input for verifying a generated career bullet."""
+    action: str
+    tools: list[str] = Field(default_factory=list)
+    metrics: list[Metric] = Field(default_factory=list)
+    detail: str | None = None
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+class MatchedMetric(BaseModel):
+    """A metric that matched exactly during verification."""
+    value: float
+    unit: str
+    description: str
+
+
+class VerifiedAtom(BaseModel):
+    """An atom that matched the verified bullet."""
+    atom_id: str
+    score: float
+    exact_score: float
+    semantic_score: float
+    matched_metrics: list[MatchedMetric] = Field(default_factory=list)
+    matched_tools: list[str] = Field(default_factory=list)
+    context: AtomContext = Field(discriminator="kind")
+
+
+class VerifyResponse(BaseModel):
+    """Response from verifying a generated career bullet."""
+    matches: list[VerifiedAtom] = Field(default_factory=list)
+    query_action: str
+    threshold: float = 0.78

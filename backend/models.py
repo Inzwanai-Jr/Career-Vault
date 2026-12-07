@@ -30,6 +30,7 @@ class AtomTable(SQLModel, table=True):
         """Convert to Pydantic schema for API responses."""
 
         from schemas import (
+            AtomResponse,
             EducationContext,
             ExperienceContext,
             Metric,
@@ -49,7 +50,7 @@ class AtomTable(SQLModel, table=True):
         else:
             raise ValueError(f"Unknown context kind: {ctx_kind}")
 
-        return AtomResponse(  # noqa: F821
+        return AtomResponse(
             id=str(self.id),
             context=context,
             action=self.action,
