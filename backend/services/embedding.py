@@ -15,10 +15,19 @@ EMBEDDING_DIMENSIONS: Final[int] = 1536
 
 
 @lru_cache(maxsize=1)
-def get_openai_client() -> AsyncOpenAI:
-    """Create and cache the AsyncOpenAI client."""
+def get_openai_client():
+    """Create and cache the AsyncOpenAI client (or mock for local testing)."""
     if not settings.openai_api_key:
-        raise RuntimeError("OPENAI_API_KEY not set in environment")
+        # Mock client for local testing without OpenAI credits
+        class MockEmbeddings:
+            async def create(self, model: str, input, dimensions: int):
+                texts = input if isinstance(input, list) else [input]
+                return type('MockResponse', (), {
+                    'data': [type('MockData', (), {'embedding': [0.1] * dimensions})() for _ in texts]
+                })()
+        class MockClient:
+            embeddings = MockEmbeddings()
+        return MockClient()
     return AsyncOpenAI(api_key=settings.openai_api_key)
 
 

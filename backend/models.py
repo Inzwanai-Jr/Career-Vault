@@ -85,6 +85,6 @@ class AtomEmbeddingTable(SQLModel, table=True):
     embedding: str = Field(sa_column=Column(sa.Text, nullable=False))  # vector(1536) as text
     model_version: str = Field(max_length=64, nullable=False)
     content_hash: str = Field(max_length=64, nullable=False)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), nullable=False)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
 
     # Note: HNSW index created via migration (not supported declaratively in SQLModel)

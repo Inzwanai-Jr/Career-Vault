@@ -22,8 +22,17 @@ async_session_maker = async_sessionmaker(
 
 async def init_db() -> None:
     """Create all tables (dev only — use Alembic in prod)."""
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
+    import asyncio
+    max_retries = 10
+    for attempt in range(max_retries):
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(SQLModel.metadata.create_all)
+            return
+        except Exception:
+            if attempt == max_retries - 1:
+                raise
+            await asyncio.sleep(2)
 
 
 async def get_session():
