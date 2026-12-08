@@ -1,18 +1,19 @@
 from datetime import date
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Form, HTTPException, UploadFile
 from sqlmodel import select
 
 from database import SessionDep, init_db
 from models import AtomTable
-from fastapi import File, Form, UploadFile
 from schemas import (
     AtomCreate,
     AtomResponse,
     AtomUpdate,
     BulkCreateRequest,
     BulkCreateResponse,
+    BulletRequest,
+    GenerateResponse,
     ImportPreviewResponse,
     MatchedMetric,
     ParsedAtom,
@@ -22,6 +23,7 @@ from schemas import (
     VerifyResponse,
 )
 from services.extract import extract_text, validate_file_size
+from services.generate import generate_bullets
 from services.parse import parse_text_to_atoms
 from services.verifier import store_atom_embedding, verify_bullet
 
@@ -297,3 +299,19 @@ async def import_bulk_create(
         atoms=created_atoms,
         errors=errors,
     )
+
+
+# ── Bullet Generator ────────────────────────────────────────────────
+
+@app.post("/api/v1/generate/bullets", response_model=GenerateResponse)
+async def generate_bullets_endpoint(
+    request: BulletRequest,
+    session: SessionDep,
+):
+    """
+    Generate tailored resume bullets for a job description using RAG.
+
+    Retrieves relevant atoms via pgvector similarity search,
+    then uses LLM to generate bullets citing those atoms.
+    """
+    return await generate_bullets(request, session)

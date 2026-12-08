@@ -205,3 +205,26 @@ class BulkCreateResponse(BaseModel):
     failed: int
     atoms: list[AtomResponse] = []
     errors: list[str] = []
+
+
+# ── Bullet Generator ──────────────────────────────────────────────
+
+class BulletRequest(BaseModel):
+    """Request to generate tailored resume bullets for a job description."""
+    job_description: str
+    max_bullets: int = Field(default=5, ge=1, le=10)
+    top_k_atoms: int = Field(default=10, ge=1, le=30)
+
+
+class GeneratedBullet(BaseModel):
+    """A generated bullet with atom citations."""
+    bullet: str
+    atom_ids: list[str]  # IDs of atoms this bullet cites
+    confidence: float    # 0-1, how well the bullet is supported by atoms
+
+
+class GenerateResponse(BaseModel):
+    """Response from generating tailored resume bullets."""
+    bullets: list[GeneratedBullet]
+    job_description_summary: str
+    retrieved_atom_count: int

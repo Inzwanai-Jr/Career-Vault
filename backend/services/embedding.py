@@ -28,30 +28,39 @@ def get_openai_client():
                 })()
 
         class MockChatCompletions:
-            async def create(self, model: str, messages, temperature: float, response_format: dict):
-                # Return a mock extraction response for testing
-                mock_atoms = [
-                    {
-                        "context_kind": "experience",
-                        "employer": "TechCorp",
-                        "role_title": "Senior Software Engineer",
-                        "start_date": "2020-01-01",
-                        "end_date": "2023-12-31",
-                        "location": "San Francisco, CA",
-                        "action": "Led a team of 5 engineers to build a real-time analytics platform processing 10M events/day using Python, Kafka, and PostgreSQL",
-                        "tools": ["Python", "Kafka", "PostgreSQL"],
-                        "metrics": [
-                            {"value": 40, "unit": "%", "description": "latency reduction"},
-                            {"value": 200, "unit": "K", "description": "annual infrastructure cost savings"}
-                        ],
-                        "detail": "Built CI/CD pipelines with GitHub Actions and Docker",
-                        "source": "self_reported"
-                    }
-                ]
+            async def create(self, model: str, messages, temperature: float, response_format: dict | None = None):
+                # For generation, return mock bullets
+                if response_format and response_format.get("type") == "json_object":
+                    return type('MockResponse', (), {
+                        'choices': [type('MockChoice', (), {
+                            'message': type('MockMessage', (), {
+                                'content': json.dumps({
+                                    "bullets": [
+                                        {
+                                            "bullet": "Led a team of 5 engineers to build real-time analytics platform processing 10M events/day, reducing latency by 40% [mock-atom-id]",
+                                            "atom_ids": ["mock-atom-id"],
+                                            "confidence": 0.9
+                                        },
+                                        {
+                                            "bullet": "Built scalable microservices with Python, Kubernetes, and PostgreSQL, improving reliability to 99.99% [mock-atom-id]",
+                                            "atom_ids": ["mock-atom-id"],
+                                            "confidence": 0.85
+                                        },
+                                        {
+                                            "bullet": "Mentored 10+ engineers and implemented CI/CD pipelines reducing deployment time by 80% [mock-atom-id]",
+                                            "atom_ids": ["mock-atom-id"],
+                                            "confidence": 0.8
+                                        }
+                                    ]
+                                })
+                            })()
+                        })()]
+                    })()
+                # For summary, return plain text
                 return type('MockResponse', (), {
                     'choices': [type('MockChoice', (), {
                         'message': type('MockMessage', (), {
-                            'content': json.dumps({"atoms": mock_atoms})
+                            'content': "This role requires a Senior Software Engineer with Python, Kubernetes, and distributed systems experience to build scalable microservices and improve reliability."
                         })()
                     })()]
                 })()

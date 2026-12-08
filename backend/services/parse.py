@@ -6,12 +6,8 @@ import json
 from dataclasses import dataclass
 from typing import Final
 
-from openai import AsyncOpenAI
-
-from config import settings
-from services.embedding import get_openai_client
 from schemas import AtomCreate, Source
-
+from services.embedding import get_openai_client
 
 # System prompt for atom extraction
 EXTRACTION_PROMPT: Final[str] = """
