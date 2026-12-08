@@ -157,3 +157,51 @@ class VerifyResponse(BaseModel):
     matches: list[VerifiedAtom] = Field(default_factory=list)
     query_action: str
     threshold: float = 0.78
+
+
+# ── Bulk import ──────────────────────────────────────────────────
+
+class ImportRequest(BaseModel):
+    """Request to parse text/file into atoms."""
+    text: str | None = None  # Raw text (alternative to file upload)
+    # File upload handled via multipart/form-data
+
+
+class ParsedAtom(BaseModel):
+    """An atom parsed from text before user confirmation."""
+    context_kind: str
+    employer: str | None = None
+    role_title: str | None = None
+    institution: str | None = None
+    degree: str | None = None
+    field_of_study: str | None = None
+    project_name: str | None = None
+    technologies: str | None = None
+    start_date: str
+    end_date: str | None = None
+    location: str | None = None
+    action: str
+    tools: list[str] = []
+    metrics: list[Metric] = []
+    detail: str | None = None
+    source: Source = Source.SELF_REPORTED
+
+
+class ImportPreviewResponse(BaseModel):
+    """Preview of parsed atoms for user review before saving."""
+    atoms: list[ParsedAtom] = []
+    total_parsed: int
+    errors: list[str] = []
+
+
+class BulkCreateRequest(BaseModel):
+    """Request to create multiple atoms at once."""
+    atoms: list[AtomCreate]
+
+
+class BulkCreateResponse(BaseModel):
+    """Response from bulk creating atoms."""
+    created: int
+    failed: int
+    atoms: list[AtomResponse] = []
+    errors: list[str] = []

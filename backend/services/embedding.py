@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from typing import Final
 
@@ -25,8 +26,39 @@ def get_openai_client():
                 return type('MockResponse', (), {
                     'data': [type('MockData', (), {'embedding': [0.1] * dimensions})() for _ in texts]
                 })()
+
+        class MockChatCompletions:
+            async def create(self, model: str, messages, temperature: float, response_format: dict):
+                # Return a mock extraction response for testing
+                mock_atoms = [
+                    {
+                        "context_kind": "experience",
+                        "employer": "TechCorp",
+                        "role_title": "Senior Software Engineer",
+                        "start_date": "2020-01-01",
+                        "end_date": "2023-12-31",
+                        "location": "San Francisco, CA",
+                        "action": "Led a team of 5 engineers to build a real-time analytics platform processing 10M events/day using Python, Kafka, and PostgreSQL",
+                        "tools": ["Python", "Kafka", "PostgreSQL"],
+                        "metrics": [
+                            {"value": 40, "unit": "%", "description": "latency reduction"},
+                            {"value": 200, "unit": "K", "description": "annual infrastructure cost savings"}
+                        ],
+                        "detail": "Built CI/CD pipelines with GitHub Actions and Docker",
+                        "source": "self_reported"
+                    }
+                ]
+                return type('MockResponse', (), {
+                    'choices': [type('MockChoice', (), {
+                        'message': type('MockMessage', (), {
+                            'content': json.dumps({"atoms": mock_atoms})
+                        })()
+                    })()]
+                })()
+
         class MockClient:
             embeddings = MockEmbeddings()
+            chat = type('MockChat', (), {'completions': MockChatCompletions()})()
         return MockClient()
     return AsyncOpenAI(api_key=settings.openai_api_key)
 
