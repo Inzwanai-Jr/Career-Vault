@@ -110,7 +110,7 @@ async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
         try:
             atom = _convert_to_atom_create(atom_data)
             atoms.append(atom)
-        except Exception as e:
+        except (ValueError, TypeError, KeyError) as e:
             # Skip invalid atoms but continue
             print(f"Skipping invalid atom: {e}")
             continue

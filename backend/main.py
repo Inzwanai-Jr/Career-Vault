@@ -184,7 +184,7 @@ async def verify_bullet_endpoint(
 
 @app.post("/api/v1/atoms/import/preview", response_model=ImportPreviewResponse)
 async def import_preview(
-    file: UploadFile | None = File(default=None),
+    file: UploadFile | None = None,
     text: str = Form(default=""),
 ):
     """
@@ -209,7 +209,7 @@ async def import_preview(
         try:
             validate_file_size(tmp_path)
             extracted_text = extract_text(tmp_path)
-        except Exception as e:
+        except (OSError, ValueError) as e:
             errors.append(f"Text extraction failed: {e}")
             extracted_text = ""
         finally:
@@ -224,7 +224,7 @@ async def import_preview(
     # Parse with LLM
     try:
         atoms = await parse_text_to_atoms(extracted_text)
-    except Exception as e:
+    except (ValueError, RuntimeError) as e:
         errors.append(f"LLM parsing failed: {e}")
         atoms = []
 
@@ -287,7 +287,7 @@ async def import_bulk_create(
 
             created_atoms.append(atom.to_schema())
             created += 1
-        except Exception as e:
+        except (ValueError, RuntimeError) as e:
             failed += 1
             errors.append(f"Failed to create atom: {e}")
 

@@ -8,7 +8,6 @@ from typing import Final
 
 class ExtractionError(Exception):
     """Raised when text extraction fails."""
-    pass
 
 
 # Supported file extensions
