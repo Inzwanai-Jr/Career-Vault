@@ -29,7 +29,7 @@ async def init_db() -> None:
             async with engine.begin() as conn:
                 await conn.run_sync(SQLModel.metadata.create_all)
             return
-        except Exception as e:
+        except Exception:
             if attempt == max_retries - 1:
                 raise
             await asyncio.sleep(2)
