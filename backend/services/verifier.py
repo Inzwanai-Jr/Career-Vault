@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from database import SessionDep
 from models import AtomEmbeddingTable, AtomTable
@@ -108,11 +108,12 @@ async def compute_semantic_score(
 
     # Use raw SQL for cosine similarity with pgvector
     # cosine_sim = 1 - cosine_distance
-    sql = """
-        SELECT 1 - (embedding <=> :query_embedding) AS similarity
+    # CAST both column and parameter to vector(1536) for pgvector operator
+    sql = text("""
+        SELECT 1 - (embedding::vector(1536) <=> CAST(:query_embedding AS vector(1536))) AS similarity
         FROM atom_embeddings
         WHERE atom_id = :atom_id
-    """
+    """)
     result = await session.execute(
         sql,
         {"query_embedding": embedding_str, "atom_id": str(atom.id)}
