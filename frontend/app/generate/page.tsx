@@ -97,7 +97,7 @@ export default function GeneratePage() {
         <header className="page-header mb-5">
           <h1 className="page-title">Bullet Generator</h1>
           <p className="page-subtitle">
-            Paste a job description and AI will generate tailored resume bullets citing your career atoms.
+            Paste a job description and AI will generate tailored resume bullets citing your career achievements.
           </p>
         </header>
 
@@ -142,7 +142,7 @@ export default function GeneratePage() {
                 </div>
                 <div>
                   <label htmlFor="top-k-atoms" className="label">
-                    Atoms to Retrieve ({topKAtoms})
+                    Achievements to Retrieve ({topKAtoms})
                   </label>
                   <input
                     id="top-k-atoms"
@@ -188,7 +188,7 @@ export default function GeneratePage() {
                     Job Description Summary
                   </h2>
                   <span className="text-sm" style={{ color: "var(--text-muted)" }}>
-                    {response.retrieved_atom_count} relevant atoms found
+                    {response.retrieved_atom_count} relevant achievements found
                   </span>
                 </div>
                 <p className="whitespace-pre-wrap m-0" style={{ color: "var(--text-secondary)", lineHeight: 1.7 }}>
@@ -223,7 +223,7 @@ export default function GeneratePage() {
                           </span>
                           {bullet.atom_ids.length > 0 && (
                             <span className="badge badge-blue">
-                              Cites {bullet.atom_ids.length} atom{bullet.atom_ids.length !== 1 ? "s" : ""}
+                              Cites {bullet.atom_ids.length} achievement{bullet.atom_ids.length !== 1 ? "s" : ""}
                             </span>
                           )}
                         </div>
@@ -252,7 +252,7 @@ export default function GeneratePage() {
                 {response.bullets.length === 0 && (
                   <div className="card-body empty-state">
                     <p className="empty-state-title">No bullets generated</p>
-                    <p>Try adjusting the job description or adding more atoms to your vault.</p>
+                    <p>Try adjusting the job description or adding more achievements to your vault.</p>
                   </div>
                 )}
               </div>
@@ -263,8 +263,8 @@ export default function GeneratePage() {
               <p className="mb-2">How it works:</p>
               <div className="max-w-xl mx-auto text-left space-y-1">
                 <p>1. Paste a job description with requirements and tech stack</p>
-                <p>2. AI searches your career atoms for relevant achievements</p>
-                <p>3. Generates tailored bullets citing specific atoms (verifiable claims)</p>
+                <p>2. AI searches your career achievements for relevant achievements</p>
+                <p>3. Generates tailored bullets citing specific achievements (verifiable claims)</p>
                 <p>4. Review confidence scores and copy to your resume</p>
               </div>
             </section>

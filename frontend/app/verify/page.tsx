@@ -178,7 +178,7 @@ export default function VerifyPage() {
       <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
         <header className="page-header text-center">
           <h1 className="page-title">Verify Career Bullet</h1>
-          <p className="page-subtitle">Check a generated bullet against your stored atoms</p>
+          <p className="page-subtitle">Check a generated bullet against your stored achievements</p>
         </header>
 
         <div className="card mb-5">

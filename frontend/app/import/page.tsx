@@ -144,7 +144,7 @@ export default function ImportPage() {
 
   const handleSave = async () => {
     if (selectedAtoms.size === 0) {
-      setError("Select at least one atom to save");
+      setError("Select at least one achievement to save");
       return;
     }
 
@@ -166,7 +166,7 @@ export default function ImportPage() {
       }
 
       const data: BulkCreateResponse = await response.json();
-      setSuccess(`Created ${data.created} atoms${data.failed > 0 ? `, ${data.failed} failed` : ""}`);
+      setSuccess(`Created ${data.created} achievements${data.failed > 0 ? `, ${data.failed} failed` : ""}`);
       if (data.errors.length > 0) {
         setError(data.errors.join("; "));
       }
@@ -221,7 +221,7 @@ export default function ImportPage() {
       <div className="page-container">
         <div className="page-wrapper" style={{ maxWidth: "42rem" }}>
           <header className="page-header text-center">
-            <h1 className="page-title">Bulk Import Atoms</h1>
+            <h1 className="page-title">Bulk Import Achievements</h1>
             <p className="page-subtitle">Upload a resume or paste text to extract career achievements</p>
           </header>
 
@@ -294,7 +294,7 @@ export default function ImportPage() {
         <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
           <header className="page-header flex items-center justify-between">
             <div>
-              <h1 className="page-title" style={{ fontSize: "clamp(1.5rem, 3vw, 2rem)" }}>Review Parsed Atoms</h1>
+              <h1 className="page-title" style={{ fontSize: "clamp(1.5rem, 3vw, 2rem)" }}>Review Parsed Achievements</h1>
               <p className="page-subtitle">Found {previewAtoms.length} achievements. Select which to save.</p>
             </div>
             <button onClick={() => setStep("upload")} className="btn btn-secondary">← Back</button>
@@ -372,7 +372,7 @@ export default function ImportPage() {
 
             {previewAtoms.length === 0 && (
               <div className="card-body empty-state">
-                <p className="empty-state-title">No atoms extracted</p>
+                <p className="empty-state-title">No achievements extracted</p>
                 <p>Try with different text or check the warnings above.</p>
               </div>
             )}
@@ -390,7 +390,7 @@ export default function ImportPage() {
               disabled={loading || selectedAtoms.size === 0}
               className="btn btn-primary flex-1"
             >
-              {loading ? "Saving..." : `Save ${selectedAtoms.size} Atom${selectedAtoms.size !== 1 ? "s" : ""}`}
+              {loading ? "Saving..." : `Save ${selectedAtoms.size} Achievement${selectedAtoms.size !== 1 ? "s" : ""}`}
             </button>
           </div>
         </div>
@@ -414,7 +414,7 @@ export default function ImportPage() {
             {error && <p className="mb-4" style={{ color: "#f87171" }}>{error}</p>}
             <div className="flex gap-3 justify-center">
               <button onClick={reset} className="btn btn-primary">Import More</button>
-              <a href="/atoms" className="btn btn-secondary">View Atoms</a>
+              <a href="/atoms" className="btn btn-secondary">View Achievements</a>
             </div>
           </div>
         </div>

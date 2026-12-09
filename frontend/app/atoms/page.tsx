@@ -116,7 +116,7 @@ export default function AtomsPage() {
       const data: Atom[] = await response.json();
       setAtoms(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load atoms");
+      setError(err instanceof Error ? err.message : "Failed to load achievements");
     } finally {
       setLoading(false);
     }
@@ -239,7 +239,7 @@ export default function AtomsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Delete this atom? This cannot be undone.")) return;
+    if (!confirm("Delete this achievement? This cannot be undone.")) return;
     try {
       const response = await fetch(`/api/v1/atoms/${id}`, { method: "DELETE" });
       if (!response.ok) {
@@ -283,7 +283,7 @@ export default function AtomsPage() {
       <div className="page-wrapper">
         {/* Header */}
         <header className="page-header">
-          <h1 className="page-title">Manage Atoms</h1>
+          <h1 className="page-title">Manage Achievements</h1>
           <p className="page-subtitle">Create, edit, and organize your career evidence</p>
         </header>
 
@@ -316,7 +316,7 @@ export default function AtomsPage() {
             </select>
           </div>
           <button onClick={openCreate} className="btn btn-primary">
-            + New Atom
+            + New Achievement
           </button>
         </div>
 
@@ -327,18 +327,18 @@ export default function AtomsPage() {
           </div>
         )}
 
-        {/* Atoms List */}
+        {/* Achievements List */}
         <div className="card">
           {loading ? (
             <div className="card-body empty-state">
-              <p>Loading atoms...</p>
+              <p>Loading achievements...</p>
             </div>
           ) : atoms.length === 0 ? (
             <div className="card-body empty-state">
-              <p className="empty-state-title">No atoms found</p>
-              <p>Create your first atom to get started</p>
+              <p className="empty-state-title">No achievements found</p>
+              <p>Create your first achievement to get started</p>
               <button onClick={openCreate} className="btn btn-primary mt-2">
-                + Create Atom
+                + Create Achievement
               </button>
             </div>
           ) : (
@@ -399,7 +399,7 @@ export default function AtomsPage() {
           <div className="fixed inset-0 flex items-center justify-center p-4 z-50" style={{ backgroundColor: "rgba(0, 0, 0, 0.5)" }} onClick={closeForm}>
             <div className="card max-w-3xl w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
               <div className="card-header flex items-center justify-between">
-                <h2 className="text-xl font-semibold m-0">{editingAtom ? "Edit Atom" : "Create Atom"}</h2>
+                <h2 className="text-xl font-semibold m-0">{editingAtom ? "Edit Achievement" : "Create Achievement"}</h2>
                 <button onClick={closeForm} className="btn btn-ghost" aria-label="Close modal">&times;</button>
               </div>
 
@@ -562,7 +562,7 @@ export default function AtomsPage() {
                     Cancel
                   </button>
                   <button type="submit" disabled={submitting} className="btn btn-primary flex-1">
-                    {submitting ? "Saving..." : editingAtom ? "Update Atom" : "Create Atom"}
+                    {submitting ? "Saving..." : editingAtom ? "Update Achievement" : "Create Achievement"}
                   </button>
                 </div>
               </form>
