@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from typing import Final
 
@@ -25,8 +26,48 @@ def get_openai_client():
                 return type('MockResponse', (), {
                     'data': [type('MockData', (), {'embedding': [0.1] * dimensions})() for _ in texts]
                 })()
+
+        class MockChatCompletions:
+            async def create(self, model: str, messages, temperature: float, response_format: dict | None = None):
+                # For generation, return mock bullets
+                if response_format and response_format.get("type") == "json_object":
+                    return type('MockResponse', (), {
+                        'choices': [type('MockChoice', (), {
+                            'message': type('MockMessage', (), {
+                                'content': json.dumps({
+                                    "bullets": [
+                                        {
+                                            "bullet": "Led a team of 5 engineers to build real-time analytics platform processing 10M events/day, reducing latency by 40% [mock-atom-id]",
+                                            "atom_ids": ["mock-atom-id"],
+                                            "confidence": 0.9
+                                        },
+                                        {
+                                            "bullet": "Built scalable microservices with Python, Kubernetes, and PostgreSQL, improving reliability to 99.99% [mock-atom-id]",
+                                            "atom_ids": ["mock-atom-id"],
+                                            "confidence": 0.85
+                                        },
+                                        {
+                                            "bullet": "Mentored 10+ engineers and implemented CI/CD pipelines reducing deployment time by 80% [mock-atom-id]",
+                                            "atom_ids": ["mock-atom-id"],
+                                            "confidence": 0.8
+                                        }
+                                    ]
+                                })
+                            })()
+                        })()]
+                    })()
+                # For summary, return plain text
+                return type('MockResponse', (), {
+                    'choices': [type('MockChoice', (), {
+                        'message': type('MockMessage', (), {
+                            'content': "This role requires a Senior Software Engineer with Python, Kubernetes, and distributed systems experience to build scalable microservices and improve reliability."
+                        })()
+                    })()]
+                })()
+
         class MockClient:
             embeddings = MockEmbeddings()
+            chat = type('MockChat', (), {'completions': MockChatCompletions()})()
         return MockClient()
     return AsyncOpenAI(api_key=settings.openai_api_key)
 

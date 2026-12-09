@@ -33,7 +33,7 @@ def test_verify_with_atom():
     """Verify returns matches when similar atom exists."""
     # First create an atom
     create_response = client.post(
-        "/atoms",
+        "/api/v1/atoms",
         json={
             "context": {
                 "kind": "experience",
@@ -77,7 +77,7 @@ def test_verify_top_k():
     # Create multiple atoms
     for i in range(3):
         client.post(
-            "/atoms",
+            "/api/v1/atoms",
             json={
                 "context": {
                     "kind": "experience",
