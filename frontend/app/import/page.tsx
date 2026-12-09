@@ -157,7 +157,7 @@ export default function ImportPage() {
     try {
       const response = await fetch("/api/v1/atoms/import/bulk", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type:": "application/json" },
         body: JSON.stringify({ atoms: atomsToSave }),
       });
 
@@ -199,76 +199,86 @@ export default function ImportPage() {
     }
   };
 
+  const getSourceBadgeClass = (source: Source) => {
+    switch (source) {
+      case "verified": return "badge-green";
+      case "external": return "badge-blue";
+      default: return "badge-gold";
+    }
+  };
+
+  const getContextBadgeClass = (kind: string) => {
+    switch (kind) {
+      case "experience": return "badge-blue";
+      case "education": return "badge-green";
+      default: return "badge-yellow";
+    }
+  };
+
   // Upload Step
   if (step === "upload") {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-12 px-4">
-        <div className="max-w-2xl mx-auto">
-          <header className="mb-8 text-center">
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-              Bulk Import Atoms
-            </h1>
-            <p className="text-gray-600 dark:text-gray-300">
-              Upload a resume or paste text to extract career achievements
-            </p>
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "42rem" }}>
+          <header className="page-header text-center">
+            <h1 className="page-title">Bulk Import Atoms</h1>
+            <p className="page-subtitle">Upload a resume or paste text to extract career achievements</p>
           </header>
 
-          <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <form onSubmit={handleParse} className="space-y-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Upload Resume (PDF, DOCX, TXT)
-                </label>
-                <input
-                  type="file"
-                  accept=".pdf,.docx,.txt,.md"
-                  onChange={handleFileChange}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-                {file && (
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Selected: {file.name} ({Math.round(file.size / 1024)} KB)
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center text-gray-500 dark:text-gray-400 my-4">
-                <span className="flex-grow border-t border-gray-200 dark:border-gray-700" />
-                <span className="px-4">or</span>
-                <span className="flex-grow border-t border-gray-200 dark:border-gray-700" />
-              </div>
-
-              <div>
-                <label htmlFor="text" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                  Paste Text / LinkedIn Profile
-                </label>
-                <textarea
-                  id="text"
-                  value={text}
-                  onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setText(e.target.value)}
-                  placeholder="Paste your resume text, LinkedIn profile, or career highlights here..."
-                  rows={8}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-
-              {error && (
-                <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-sm">
-                  <strong>Error:</strong> {error}
+          <div className="card">
+            <div className="card-body">
+              <form onSubmit={handleParse} className="space-y-5">
+                <div>
+                  <label className="label">Upload Resume (PDF, DOCX, TXT)</label>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.txt,.md"
+                    onChange={handleFileChange}
+                    className="input"
+                  />
+                  {file && (
+                    <p className="help-text">
+                      Selected: {file.name} ({Math.round(file.size / 1024)} KB)
+                    </p>
+                  )}
                 </div>
-              )}
 
-              <button
-                type="submit"
-                disabled={loading || (!file && !text.trim())}
-                className="w-full py-3 px-6 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {loading ? "Parsing..." : "Parse & Preview"}
-              </button>
-            </form>
-          </section>
+                <div className="flex items-center gap-4 my-4" style={{ color: "var(--text-muted)" }}>
+                  <span className="flex-1 divider" />
+                  <span>or</span>
+                  <span className="flex-1 divider" />
+                </div>
 
-          <div className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                <div>
+                  <label htmlFor="text" className="label">Paste Text / LinkedIn Profile</label>
+                  <textarea
+                    id="text"
+                    value={text}
+                    onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setText(e.target.value)}
+                    placeholder="Paste your resume text, LinkedIn profile, or career highlights here..."
+                    rows={8}
+                    className="input textarea"
+                  />
+                </div>
+
+                {error && (
+                  <div className="alert alert-error">
+                    <strong>Error:</strong> {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading || (!file && !text.trim())}
+                  className="btn btn-primary w-full py-3"
+                >
+                  {loading ? "Parsing..." : "Parse & Preview"}
+                </button>
+              </form>
+            </div>
+          </div>
+
+          <div className="mt-5 text-center text-sm" style={{ color: "var(--text-muted)" }}>
             <p>Supported formats: PDF, DOCX, TXT, MD (max 10MB)</p>
             <p>The AI will extract verifiable achievements with metrics and tools.</p>
           </div>
@@ -280,82 +290,77 @@ export default function ImportPage() {
   // Preview Step
   if (step === "preview") {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4">
-        <div className="max-w-4xl mx-auto">
-          <header className="mb-6 flex items-center justify-between">
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
+          <header className="page-header flex items-center justify-between">
             <div>
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-1">
-                Review Parsed Atoms
-              </h1>
-              <p className="text-gray-600 dark:text-gray-300">
-                Found {previewAtoms.length} achievements. Select which to save.
-              </p>
+              <h1 className="page-title" style={{ fontSize: "clamp(1.5rem, 3vw, 2rem)" }}>Review Parsed Atoms</h1>
+              <p className="page-subtitle">Found {previewAtoms.length} achievements. Select which to save.</p>
             </div>
-            <button onClick={() => setStep("upload")} className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
-              ← Back
-            </button>
+            <button onClick={() => setStep("upload")} className="btn btn-secondary">← Back</button>
           </header>
 
           {parseErrors.length > 0 && (
-            <div className="mb-4 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg text-yellow-700 dark:text-yellow-300 text-sm">
+            <div className="alert alert-warning mb-4">
               <strong>Warnings:</strong>
-              <ul className="mt-1 list-disc list-inside">
+              <ul className="mt-2 list-disc list-inside" style={{ color: "var(--text-secondary)" }}>
                 {parseErrors.map((e, i) => <li key={i}>{e}</li>)}
               </ul>
             </div>
           )}
 
-          <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-            <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer">
+          <div className="card">
+            <div className="card-header flex items-center justify-between">
+              <label className="flex items-center gap-2 cursor-pointer m-0">
                 <input
                   type="checkbox"
                   checked={selectedAtoms.size === previewAtoms.length}
                   onChange={toggleAll}
-                  className="h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500"
+                  className="h-4 w-4"
+                  style={{ accentColor: "var(--accent-gold)" }}
                 />
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
+                <span className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>
                   Select All ({previewAtoms.length})
                 </span>
               </label>
             </div>
 
-            <div className="divide-y divide-gray-200 dark:divide-gray-700 max-h-[60vh] overflow-y-auto">
+            <div className="divide-y" style={{ borderColor: "var(--border-subtle)", maxHeight: "60vh", overflowY: "auto" }}>
               {previewAtoms.map((atom, index) => (
                 <article
                   key={index}
-                  className={`p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 ${selectedAtoms.has(index) ? "bg-blue-50 dark:bg-blue-900/20" : ""}`}
+                  className="card-body"
+                  style={{ border: "none", backgroundColor: selectedAtoms.has(index) ? "rgba(212, 168, 67, 0.05)" : "transparent" }}
                 >
                   <div className="flex items-start gap-4">
                     <input
                       type="checkbox"
                       checked={selectedAtoms.has(index)}
                       onChange={() => toggleAtom(index)}
-                      className="mt-1 h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500"
+                      className="mt-1 h-4 w-4"
+                      style={{ accentColor: "var(--accent-gold)" }}
                     />
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-3 mb-2">
-                        <span className="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 capitalize">
+                      <div className="flex items-center gap-3 mb-2 flex-wrap">
+                        <span className={`badge ${getContextBadgeClass(atom.context_kind)} capitalize`}>
                           {atom.context_kind}
                         </span>
-                        <span className="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+                        <span className={`badge ${getSourceBadgeClass(atom.source)}`}>
                           {atom.source.replace("_", " ")}
                         </span>
                       </div>
-                      <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">{getContextLabel(atom)}</h3>
-                      <p className="text-gray-600 dark:text-gray-300 mb-2 line-clamp-2">{atom.action}</p>
+                      <h3 className="text-lg font-semibold mb-1" style={{ color: "var(--text-primary)" }}>{getContextLabel(atom)}</h3>
+                      <p className="mb-2 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{atom.action}</p>
                       <div className="flex flex-wrap gap-2 text-sm">
                         {atom.tools.slice(0, 5).map((tool, i) => (
-                          <span key={i} className="px-2 py-0.5 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 rounded">{tool}</span>
+                          <span key={i} className="badge badge-blue">{tool}</span>
                         ))}
-                        {atom.tools.length > 5 && <span className="px-2 py-0.5 bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400 rounded">+{atom.tools.length - 5} more</span>}
+                        {atom.tools.length > 5 && <span className="badge badge-gray">+{atom.tools.length - 5} more</span>}
                       </div>
                       {atom.metrics.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-2 text-sm">
                           {atom.metrics.map((m, i) => (
-                            <span key={i} className="px-2 py-0.5 bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 rounded">
-                              {m.value} {m.unit} — {m.description}
-                            </span>
+                            <span key={i} className="badge badge-green">{m.value} {m.unit} — {m.description}</span>
                           ))}
                         </div>
                       )}
@@ -366,24 +371,24 @@ export default function ImportPage() {
             </div>
 
             {previewAtoms.length === 0 && (
-              <div className="p-12 text-center text-gray-500 dark:text-gray-400">
-                <p className="text-lg font-medium mb-2">No atoms extracted</p>
+              <div className="card-body empty-state">
+                <p className="empty-state-title">No atoms extracted</p>
                 <p>Try with different text or check the warnings above.</p>
               </div>
             )}
           </div>
 
-          <div className="mt-6 flex gap-3">
+          <div className="mt-5 flex gap-3">
             <button
               onClick={() => setStep("upload")}
-              className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700"
+              className="btn btn-secondary flex-1"
             >
               ← Back
             </button>
             <button
               onClick={handleSave}
               disabled={loading || selectedAtoms.size === 0}
-              className="flex-1 px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn btn-primary flex-1"
             >
               {loading ? "Saving..." : `Save ${selectedAtoms.size} Atom${selectedAtoms.size !== 1 ? "s" : ""}`}
             </button>
@@ -395,24 +400,22 @@ export default function ImportPage() {
 
   // Done Step
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-12 px-4">
-      <div className="max-w-2xl mx-auto text-center">
-        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-8">
-          <div className="w-16 h-16 mx-auto mb-4 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center">
-            <svg className="w-8 h-8 text-green-600 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-            </svg>
-          </div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Import Complete</h1>
-          {success && <p className="text-green-600 dark:text-green-400 mb-4">{success}</p>}
-          {error && <p className="text-red-600 dark:text-red-400 mb-4">{error}</p>}
-          <div className="flex gap-3 justify-center">
-            <button onClick={reset} className="px-6 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700">
-              Import More
-            </button>
-            <a href="/atoms" className="px-6 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
-              View Atoms
-            </a>
+    <div className="page-container">
+      <div className="page-wrapper text-center" style={{ maxWidth: "42rem" }}>
+        <div className="card">
+          <div className="card-body py-8">
+            <div className="mx-auto mb-4 flex items-center justify-center w-16 h-16 rounded-full" style={{ backgroundColor: "rgba(34, 197, 94, 0.15)" }}>
+              <svg className="w-8 h-8" style={{ color: "#4ade80" }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+            <h1 className="text-2xl font-semibold mb-2" style={{ color: "var(--text-primary)" }}>Import Complete</h1>
+            {success && <p className="mb-4" style={{ color: "#4ade80" }}>{success}</p>}
+            {error && <p className="mb-4" style={{ color: "#f87171" }}>{error}</p>}
+            <div className="flex gap-3 justify-center">
+              <button onClick={reset} className="btn btn-primary">Import More</button>
+              <a href="/atoms" className="btn btn-secondary">View Atoms</a>
+            </div>
           </div>
         </div>
       </div>

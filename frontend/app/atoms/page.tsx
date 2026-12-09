@@ -45,7 +45,6 @@ interface Atom {
   updated_at: string;
 }
 
-
 const emptyContext = (kind: "experience" | "education" | "project"): ContextInput => {
   const base = {
     kind,
@@ -123,7 +122,6 @@ export default function AtomsPage() {
     }
   };
 
-  // Load atoms on mount and when filters change
   useEffect(() => {
     fetchAtoms();
   }, [filterSource, filterContext]);
@@ -264,28 +262,39 @@ export default function AtomsPage() {
     }
   };
 
-  return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4">
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-1">Manage Atoms</h1>
-            <p className="text-gray-600 dark:text-gray-300">Create, edit, and organize your career evidence</p>
-          </div>
-          <button onClick={openCreate} className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors">
-            + New Atom
-          </button>
-        </div>
+  const getSourceBadgeClass = (source: Source) => {
+    switch (source) {
+      case "verified": return "badge-green";
+      case "external": return "badge-blue";
+      default: return "badge-gold";
+    }
+  };
 
-        {/* Filters */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 mb-6 flex flex-wrap gap-4">
-          <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-200">Source:</label>
+  const getContextBadgeClass = (kind: string) => {
+    switch (kind) {
+      case "experience": return "badge-blue";
+      case "education": return "badge-green";
+      default: return "badge-yellow";
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <div className="page-wrapper">
+        {/* Header */}
+        <header className="page-header">
+          <h1 className="page-title">Manage Atoms</h1>
+          <p className="page-subtitle">Create, edit, and organize your career evidence</p>
+        </header>
+
+        {/* Actions */}
+        <div className="flex-between mb-4">
+          <div>
+            <label className="label">Source</label>
             <select
               value={filterSource}
               onChange={(e) => { setFilterSource(e.target.value as Source | "all"); fetchAtoms(); }}
-              className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+              className="input"
             >
               <option value="all">All Sources</option>
               <option value="self_reported">Self-reported</option>
@@ -293,12 +302,12 @@ export default function AtomsPage() {
               <option value="external">External</option>
             </select>
           </div>
-          <div className="flex items-center gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-200">Context:</label>
+          <div>
+            <label className="label">Context</label>
             <select
               value={filterContext}
               onChange={(e) => { setFilterContext(e.target.value as "all" | "experience" | "education" | "project"); fetchAtoms(); }}
-              className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-sm"
+              className="input"
             >
               <option value="all">All Contexts</option>
               <option value="experience">Experience</option>
@@ -306,58 +315,61 @@ export default function AtomsPage() {
               <option value="project">Project</option>
             </select>
           </div>
+          <button onClick={openCreate} className="btn btn-primary">
+            + New Atom
+          </button>
         </div>
 
         {/* Error */}
         {error && (
-          <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300">
+          <div className="alert alert-error mb-4">
             <strong>Error:</strong> {error}
           </div>
         )}
 
         {/* Atoms List */}
-        <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="card">
           {loading ? (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading atoms...</div>
+            <div className="card-body empty-state">
+              <p>Loading atoms...</p>
+            </div>
           ) : atoms.length === 0 ? (
-            <div className="p-12 text-center text-gray-500 dark:text-gray-400">
-              <p className="text-lg font-medium mb-2">No atoms found</p>
-              <p className="mb-4">Create your first atom to get started</p>
-              <button onClick={openCreate} className="px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors">
+            <div className="card-body empty-state">
+              <p className="empty-state-title">No atoms found</p>
+              <p>Create your first atom to get started</p>
+              <button onClick={openCreate} className="btn btn-primary mt-2">
                 + Create Atom
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-gray-200 dark:divide-gray-700">
+            <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
               {atoms.map(atom => (
-                <article key={atom.id} className="p-5 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <article key={atom.id} className="card-body flex flex-col md:flex-row md:items-center md:justify-between gap-4" style={{ border: "none" }}>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-2">
-                      <span className="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 capitalize">
+                    <div className="flex items-center gap-2 mb-2 flex-wrap">
+                      <span className={`badge ${getContextBadgeClass(atom.context.kind)} capitalize`}>
                         {atom.context.kind}
                       </span>
-                      <span className="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+                      <span className={`badge ${getSourceBadgeClass(atom.source)}`}>
                         {atom.source.replace("_", " ")}
                       </span>
                     </div>
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">{getContextLabel(atom.context)}</h3>
-                    <p className="text-gray-600 dark:text-gray-300 mb-2 line-clamp-2">{atom.action}</p>
+                    <h3 className="text-lg font-semibold mb-1" style={{ color: "var(--text-primary)" }}>{getContextLabel(atom.context)}</h3>
+                    <p className="mb-2 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{atom.action}</p>
                     <div className="flex flex-wrap gap-2 text-sm">
                       {atom.tools.slice(0, 4).map((tool, i) => (
-                        <span key={i} className="px-2 py-0.5 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 rounded">{tool}</span>
+                        <span key={i} className="badge badge-blue">{tool}</span>
                       ))}
-                      {atom.tools.length > 4 && <span className="px-2 py-0.5 bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400 rounded">+{atom.tools.length - 4} more</span>}
+                      {atom.tools.length > 4 && <span className="badge badge-gray">+{atom.tools.length - 4} more</span>}
                     </div>
                     {atom.metrics.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-2 text-sm">
                         {atom.metrics.map((m, i) => (
-                          <span key={i} className="px-2 py-0.5 bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 rounded">
-                            {m.value} {m.unit} — {m.description}
-                          </span>
+                          <span key={i} className="badge badge-green">{m.value} {m.unit} — {m.description}</span>
                         ))}
                       </div>
                     )}
-                    <div className="mt-2 text-xs text-gray-500 dark:text-gray-400 flex gap-4">
+                    <div className="mt-2 text-xs flex gap-4" style={{ color: "var(--text-muted)" }}>
                       <span>Created: {formatDate(atom.created_at)}</span>
                       <span>Updated: {formatDate(atom.updated_at)}</span>
                     </div>
@@ -365,13 +377,13 @@ export default function AtomsPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       onClick={() => openEdit(atom)}
-                      className="px-3 py-1.5 text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 border border-blue-300 dark:border-blue-600 rounded-lg transition-colors"
+                      className="btn btn-secondary text-sm"
                     >
                       Edit
                     </button>
                     <button
                       onClick={() => handleDelete(atom.id)}
-                      className="px-3 py-1.5 text-sm text-red-600 hover:text-red-700 dark:text-red-400 border border-red-300 dark:border-red-600 rounded-lg transition-colors"
+                      className="btn btn-danger text-sm"
                     >
                       Delete
                     </button>
@@ -381,186 +393,183 @@ export default function AtomsPage() {
             </div>
           )}
         </div>
-      </div>
 
-      {/* Create/Edit Modal */}
-      {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" onClick={closeForm}>
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-3xl w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <div className="sticky top-0 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 p-4 flex items-center justify-between z-10">
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
-                {editingAtom ? "Edit Atom" : "Create Atom"}
-              </h2>
-              <button onClick={closeForm} className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-2xl leading-none">&times;</button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6 space-y-6">
-              {/* Source */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">Source</label>
-                <select
-                  value={formData.source}
-                  onChange={(e) => setFormData({ ...formData, source: e.target.value as Source })}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  <option value="self_reported">Self-reported</option>
-                  <option value="verified">Verified</option>
-                  <option value="external">External</option>
-                </select>
+        {/* Create/Edit Modal */}
+        {showForm && (
+          <div className="fixed inset-0 flex items-center justify-center p-4 z-50" style={{ backgroundColor: "rgba(0, 0, 0, 0.5)" }} onClick={closeForm}>
+            <div className="card max-w-3xl w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+              <div className="card-header flex items-center justify-between">
+                <h2 className="text-xl font-semibold m-0">{editingAtom ? "Edit Atom" : "Create Atom"}</h2>
+                <button onClick={closeForm} className="btn btn-ghost" aria-label="Close modal">&times;</button>
               </div>
 
-              {/* Context Kind */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">Context Type <span className="text-red-500">*</span></label>
-                <div className="flex gap-4">
-                  {["experience", "education", "project"].map(kind => (
-                    <label key={kind} className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="contextKind"
-                        value={kind}
-                        checked={formData.context.kind === kind}
-                        onChange={() => handleContextKindChange(kind as "experience" | "education" | "project")}
-                        className="h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500"
-                      />
-                      <span className="capitalize text-sm font-medium text-gray-700 dark:text-gray-200">{kind}</span>
-                    </label>
-                  ))}
+              <form onSubmit={handleSubmit} className="card-body space-y-5">
+                {/* Source */}
+                <div>
+                  <label className="label label-required">Source</label>
+                  <select
+                    value={formData.source}
+                    onChange={(e) => setFormData({ ...formData, source: e.target.value as Source })}
+                    className="input"
+                  >
+                    <option value="self_reported">Self-reported</option>
+                    <option value="verified">Verified</option>
+                    <option value="external">External</option>
+                  </select>
                 </div>
-              </div>
 
-              {/* Context Fields */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {contextFields[formData.context.kind]?.map(field => (
-                  <div key={field.key} className={field.required ? "md:col-span-2" : ""}>
-                    <label htmlFor={field.key} className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                      {field.label} {field.required && <span className="text-red-500">*</span>}
-                    </label>
-                    <input
-                      id={field.key}
-                      type={field.key.includes("date") ? "date" : "text"}
-                      value={formData.context[field.key] || ""}
-                      onChange={(e) => handleContextChange(field.key, e.target.value)}
-                      placeholder={field.placeholder}
-                      required={field.required}
-                      className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
+                {/* Context Kind */}
+                <div>
+                  <label className="label label-required">Context Type</label>
+                  <div className="flex gap-4 flex-wrap">
+                    {["experience", "education", "project"].map(kind => (
+                      <label key={kind} className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="contextKind"
+                          value={kind}
+                          checked={formData.context.kind === kind}
+                          onChange={() => handleContextKindChange(kind as "experience" | "education" | "project")}
+                          className="h-4 w-4"
+                          style={{ accentColor: "var(--accent-gold)" }}
+                        />
+                        <span className="capitalize text-sm font-medium" style={{ color: "var(--text-secondary)" }}>{kind}</span>
+                      </label>
+                    ))}
                   </div>
-                ))}
-              </div>
-
-              {/* Action */}
-              <div>
-                <label htmlFor="action" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                  Action <span className="text-red-500">*</span>
-                </label>
-                <input
-                  id="action"
-                  type="text"
-                  value={formData.action}
-                  onChange={(e) => setFormData({ ...formData, action: e.target.value })}
-                  placeholder="e.g., Built a REST API with FastAPI"
-                  required
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-
-              {/* Tools */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">Tools</label>
-                  <button type="button" onClick={addTool} className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400">+ Add Tool</button>
                 </div>
-                <div className="space-y-2">
-                  {formData.tools.map((tool, index) => (
-                    <div key={index} className="flex gap-2">
+
+                {/* Context Fields */}
+                <div className="grid-2">
+                  {contextFields[formData.context.kind]?.map(field => (
+                    <div key={field.key} className={field.required ? "md:col-span-2" : ""}>
+                      <label htmlFor={field.key} className="label label-required">
+                        {field.label}
+                      </label>
                       <input
-                        type="text"
-                        value={tool}
-                        onChange={(e) => handleToolChange(index, e.target.value)}
-                        placeholder="e.g., Python"
-                        className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        id={field.key}
+                        type={field.key.includes("date") ? "date" : "text"}
+                        value={formData.context[field.key] || ""}
+                        onChange={(e) => handleContextChange(field.key, e.target.value)}
+                        placeholder={field.placeholder}
+                        required={field.required}
+                        className="input"
                       />
-                      {formData.tools.length > 1 && (
-                        <button type="button" onClick={() => removeTool(index)} className="px-3 py-2 text-red-600 hover:text-red-700 dark:text-red-400" aria-label="Remove tool">✕</button>
-                      )}
                     </div>
                   ))}
                 </div>
-              </div>
 
-              {/* Metrics */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">Metrics (value + unit + description)</label>
-                  <button type="button" onClick={addMetric} className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400">+ Add Metric</button>
+                {/* Action */}
+                <div>
+                  <label htmlFor="action" className="label label-required">Action</label>
+                  <input
+                    id="action"
+                    type="text"
+                    value={formData.action}
+                    onChange={(e) => setFormData({ ...formData, action: e.target.value })}
+                    placeholder="e.g., Built a REST API with FastAPI"
+                    required
+                    className="input"
+                  />
                 </div>
-                <div className="space-y-2">
-                  {formData.metrics.map((metric, index) => (
-                    <div key={index} className="flex gap-2">
-                      <input
-                        type="number"
-                        step="any"
-                        value={metric.value}
-                        onChange={(e) => handleMetricChange(index, "value", e.target.value)}
-                        placeholder="Value"
-                        className="w-24 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={metric.unit}
-                        onChange={(e) => handleMetricChange(index, "unit", e.target.value)}
-                        placeholder="Unit"
-                        className="w-24 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={metric.description}
-                        onChange={(e) => handleMetricChange(index, "description", e.target.value)}
-                        placeholder="Description"
-                        className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      />
-                      {formData.metrics.length > 1 && (
-                        <button type="button" onClick={() => removeMetric(index)} className="px-3 py-2 text-red-600 hover:text-red-700 dark:text-red-400" aria-label="Remove metric">✕</button>
-                      )}
-                    </div>
-                  ))}
+
+                {/* Tools */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="label m-0">Tools</label>
+                    <button type="button" onClick={addTool} className="btn btn-ghost text-sm">+ Add Tool</button>
+                  </div>
+                  <div className="space-y-2">
+                    {formData.tools.map((tool, index) => (
+                      <div key={index} className="flex gap-2">
+                        <input
+                          type="text"
+                          value={tool}
+                          onChange={(e) => handleToolChange(index, e.target.value)}
+                          placeholder="e.g., Python"
+                          className="input flex-1"
+                        />
+                        {formData.tools.length > 1 && (
+                          <button type="button" onClick={() => removeTool(index)} className="btn btn-ghost btn-danger" aria-label="Remove tool" style={{ padding: "0.5rem" }}>✕</button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
 
-              {/* Detail */}
-              <div>
-                <label htmlFor="detail" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">Detail (optional)</label>
-                <textarea
-                  id="detail"
-                  value={formData.detail}
-                  onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
-                  placeholder="e.g., Reduced p95 latency by 50% using async patterns"
-                  rows={3}
-                  className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                />
-              </div>
-
-              {/* Form Error */}
-              {formError && (
-                <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-sm">
-                  <strong>Error:</strong> {formError}
+                {/* Metrics */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="label m-0">Metrics (value + unit + description)</label>
+                    <button type="button" onClick={addMetric} className="btn btn-ghost text-sm">+ Add Metric</button>
+                  </div>
+                  <div className="space-y-2">
+                    {formData.metrics.map((metric, index) => (
+                      <div key={index} className="flex gap-2">
+                        <input
+                          type="number"
+                          step="any"
+                          value={metric.value}
+                          onChange={(e) => handleMetricChange(index, "value", e.target.value)}
+                          placeholder="Value"
+                          className="input" style={{ width: "6rem" }}
+                        />
+                        <input
+                          type="text"
+                          value={metric.unit}
+                          onChange={(e) => handleMetricChange(index, "unit", e.target.value)}
+                          placeholder="Unit"
+                          className="input" style={{ width: "6rem" }}
+                        />
+                        <input
+                          type="text"
+                          value={metric.description}
+                          onChange={(e) => handleMetricChange(index, "description", e.target.value)}
+                          placeholder="Description"
+                          className="input flex-1"
+                        />
+                        {formData.metrics.length > 1 && (
+                          <button type="button" onClick={() => removeMetric(index)} className="btn btn-ghost btn-danger" aria-label="Remove metric" style={{ padding: "0.5rem" }}>✕</button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              )}
 
-              {/* Actions */}
-              <div className="flex gap-3 pt-4 border-t border-gray-200 dark:border-gray-700">
-                <button type="button" onClick={closeForm} className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
-                  Cancel
-                </button>
-                <button type="submit" disabled={submitting} className="flex-1 px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-                  {submitting ? "Saving..." : editingAtom ? "Update Atom" : "Create Atom"}
-                </button>
-              </div>
-            </form>
+                {/* Detail */}
+                <div>
+                  <label htmlFor="detail" className="label">Detail (optional)</label>
+                  <textarea
+                    id="detail"
+                    value={formData.detail}
+                    onChange={(e) => setFormData({ ...formData, detail: e.target.value })}
+                    placeholder="e.g., Reduced p95 latency by 50% using async patterns"
+                    rows={3}
+                    className="input textarea"
+                  />
+                </div>
+
+                {/* Form Error */}
+                {formError && (
+                  <div className="alert alert-error">
+                    <strong>Error:</strong> {formError}
+                  </div>
+                )}
+
+                {/* Actions */}
+                <div className="card-footer border-none pt-0">
+                  <button type="button" onClick={closeForm} className="btn btn-secondary flex-1">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={submitting} className="btn btn-primary flex-1">
+                    {submitting ? "Saving..." : editingAtom ? "Update Atom" : "Create Atom"}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

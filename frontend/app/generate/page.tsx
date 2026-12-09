@@ -80,10 +80,10 @@ export default function GeneratePage() {
     }
   };
 
-  const getConfidenceColor = (confidence: number) => {
-    if (confidence >= 0.8) return "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300";
-    if (confidence >= 0.6) return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300";
-    return "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300";
+  const getConfidenceClass = (confidence: number) => {
+    if (confidence >= 0.8) return "badge-green";
+    if (confidence >= 0.6) return "badge-yellow";
+    return "badge-red";
   };
 
   const formatConfidence = (confidence: number) => {
@@ -91,128 +91,138 @@ export default function GeneratePage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="page-container">
+      <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
         {/* Header */}
-        <header className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-            Bullet Generator
-          </h1>
-          <p className="text-gray-600 dark:text-gray-300">
+        <header className="page-header mb-5">
+          <h1 className="page-title">Bullet Generator</h1>
+          <p className="page-subtitle">
             Paste a job description and AI will generate tailored resume bullets citing your career atoms.
           </p>
         </header>
 
         {/* Input Form */}
-        <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-8">
-          <form onSubmit={handleGenerate} className="space-y-6">
-            <div>
-              <label htmlFor="job-description" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                Job Description
-              </label>
-              <textarea
-                id="job-description"
-                value={jobDescription}
-                onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setJobDescription(e.target.value)}
-                placeholder="Paste the full job description here... (requirements, responsibilities, technologies, etc.)"
-                rows={10}
-                className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-y"
-                required
-              />
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Include requirements, tech stack, responsibilities, and desired outcomes for best results.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="card mb-5">
+          <div className="card-body">
+            <form onSubmit={handleGenerate} className="space-y-5">
               <div>
-                <label htmlFor="max-bullets" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                  Max Bullets ({maxBullets})
-                </label>
-                <input
-                  id="max-bullets"
-                  type="range"
-                  min="1"
-                  max="10"
-                  value={maxBullets}
-                  onChange={(e) => setMaxBullets(Number(e.target.value))}
-                  className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                <label htmlFor="job-description" className="label label-required">Job Description</label>
+                <textarea
+                  id="job-description"
+                  value={jobDescription}
+                  onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setJobDescription(e.target.value)}
+                  placeholder="Paste the full job description here... (requirements, responsibilities, technologies, etc.)"
+                  rows={10}
+                  className="input textarea"
+                  required
                 />
+                <p className="help-text">
+                  Include requirements, tech stack, responsibilities, and desired outcomes for best results.
+                </p>
               </div>
-              <div>
-                <label htmlFor="top-k-atoms" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                  Atoms to Retrieve ({topKAtoms})
-                </label>
-                <input
-                  id="top-k-atoms"
-                  type="range"
-                  min="1"
-                  max="30"
-                  value={topKAtoms}
-                  onChange={(e) => setTopKAtoms(Number(e.target.value))}
-                  className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-600"
-                />
-              </div>
-            </div>
 
-            {error && (
-              <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg text-red-700 dark:text-red-300 text-sm">
-                <strong>Error:</strong> {error}
+              <div className="grid-2">
+                <div>
+                  <label htmlFor="max-bullets" className="label">
+                    Max Bullets ({maxBullets})
+                  </label>
+                  <input
+                    id="max-bullets"
+                    type="range"
+                    min="1"
+                    max="10"
+                    value={maxBullets}
+                    onChange={(e) => setMaxBullets(Number(e.target.value))}
+                    className="w-full h-2 rounded-lg appearance-none cursor-pointer"
+                    style={{
+                      backgroundColor: "var(--border-subtle)",
+                      accentColor: "var(--accent-gold)",
+                    }}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="top-k-atoms" className="label">
+                    Atoms to Retrieve ({topKAtoms})
+                  </label>
+                  <input
+                    id="top-k-atoms"
+                    type="range"
+                    min="1"
+                    max="30"
+                    value={topKAtoms}
+                    onChange={(e) => setTopKAtoms(Number(e.target.value))}
+                    className="w-full h-2 rounded-lg appearance-none cursor-pointer"
+                    style={{
+                      backgroundColor: "var(--border-subtle)",
+                      accentColor: "var(--accent-gold)",
+                    }}
+                  />
+                </div>
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={loading || !jobDescription.trim()}
-              className="w-full py-3 px-6 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              {loading ? "Generating..." : "Generate Bullets"}
-            </button>
-          </form>
-        </section>
+              {error && (
+                <div className="alert alert-error">
+                  <strong>Error:</strong> {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || !jobDescription.trim()}
+                className="btn btn-primary w-full py-3"
+              >
+                {loading ? "Generating..." : "Generate Bullets"}
+              </button>
+            </form>
+          </div>
+        </div>
 
         {/* Results */}
         {response && (
           <>
             {/* Summary */}
-            <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-6">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
-                  Job Description Summary
-                </h2>
-                <span className="text-sm text-gray-500 dark:text-gray-400">
-                  {response.retrieved_atom_count} relevant atoms found
-                </span>
+            <div className="card mb-5">
+              <div className="card-body">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-xl font-semibold m-0" style={{ color: "var(--text-primary)" }}>
+                    Job Description Summary
+                  </h2>
+                  <span className="text-sm" style={{ color: "var(--text-muted)" }}>
+                    {response.retrieved_atom_count} relevant atoms found
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap m-0" style={{ color: "var(--text-secondary)", lineHeight: 1.7 }}>
+                  {response.job_description_summary}
+                </p>
               </div>
-              <p className="text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{response.job_description_summary}</p>
-            </section>
+            </div>
 
             {/* Bullets */}
-            <section className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-              <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+            <div className="card">
+              <div className="card-header flex items-center justify-between">
+                <h2 className="text-xl font-semibold m-0" style={{ color: "var(--text-primary)" }}>
                   Generated Bullets ({response.bullets.length})
                 </h2>
                 <button
                   onClick={copyAll}
-                  className="px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                  className="btn btn-secondary text-sm"
                 >
                   Copy All
                 </button>
               </div>
 
-              <div className="divide-y divide-gray-200 dark:divide-gray-700">
+              <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                 {response.bullets.map((bullet, index) => (
-                  <article key={index} className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                  <article key={index} className="card-body" style={{ border: "none" }}>
                     <div className="flex items-start gap-3">
                       <div className="flex-1 min-w-0">
-                        <p className="text-gray-900 dark:text-white leading-relaxed mb-2">{bullet.bullet}</p>
+                        <p className="mb-2 leading-relaxed" style={{ color: "var(--text-primary)" }}>{bullet.bullet}</p>
                         <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full ${getConfidenceColor(bullet.confidence)}`}>
+                          <span className={`badge ${getConfidenceClass(bullet.confidence)}`}>
                             Confidence: {formatConfidence(bullet.confidence)}
                           </span>
                           {bullet.atom_ids.length > 0 && (
-                            <span className="px-2 py-0.5 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 rounded">
+                            <span className="badge badge-blue">
                               Cites {bullet.atom_ids.length} atom{bullet.atom_ids.length !== 1 ? "s" : ""}
                             </span>
                           )}
@@ -221,11 +231,12 @@ export default function GeneratePage() {
                       <button
                         onClick={() => handleCopy(bullet.bullet, index)}
                         disabled={loading}
-                        className="p-2 text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors disabled:opacity-50"
+                        className="btn btn-ghost p-2"
                         title={copiedIndex === index ? "Copied!" : "Copy bullet"}
+                        style={{ color: copiedIndex === index ? "var(--accent-green)" : "var(--text-muted)" }}
                       >
                         {copiedIndex === index ? (
-                          <svg className="w-5 h-5 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                           </svg>
                         ) : (
@@ -239,26 +250,26 @@ export default function GeneratePage() {
                 ))}
 
                 {response.bullets.length === 0 && (
-                  <div className="p-12 text-center text-gray-500 dark:text-gray-400">
-                    <p className="text-lg font-medium mb-2">No bullets generated</p>
+                  <div className="card-body empty-state">
+                    <p className="empty-state-title">No bullets generated</p>
                     <p>Try adjusting the job description or adding more atoms to your vault.</p>
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Help Section */}
+            <section className="mt-5 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+              <p className="mb-2">How it works:</p>
+              <div className="max-w-xl mx-auto text-left space-y-1">
+                <p>1. Paste a job description with requirements and tech stack</p>
+                <p>2. AI searches your career atoms for relevant achievements</p>
+                <p>3. Generates tailored bullets citing specific atoms (verifiable claims)</p>
+                <p>4. Review confidence scores and copy to your resume</p>
+              </div>
             </section>
           </>
         )}
-
-        {/* Help Section */}
-        <section className="mt-8 text-center text-sm text-gray-500 dark:text-gray-400">
-          <p className="mb-2">How it works:</p>
-          <div className="max-w-xl mx-auto text-left space-y-1">
-            <p>1. Paste a job description with requirements and tech stack</p>
-            <p>2. AI searches your career atoms for relevant achievements</p>
-            <p>3. Generates tailored bullets citing specific atoms (verifiable claims)</p>
-            <p>4. Review confidence scores and copy to your resume</p>
-          </div>
-        </section>
       </div>
     </div>
   );
