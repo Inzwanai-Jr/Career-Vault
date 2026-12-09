@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from typing import Final
 
 from schemas import Atom, BulletRequest, GeneratedBullet, GenerateResponse
-from services.embedding import EMBEDDING_DIMENSIONS, embed_text, get_openai_client
+from services.embedding import EMBEDDING_DIMENSIONS, embed_text, format_embedding_for_storage
+from services.llm import get_llm_client, GENERATION_PROMPT, SUMMARY_PROMPT
 
-# System prompt for bullet generation
+# System prompt for bullet generation (also imported by llm.py for mock detection)
 GENERATION_PROMPT: Final[str] = """
 You are an expert resume writer. Generate tailored resume bullets for the given job description using ONLY the provided career atoms.
 
@@ -66,14 +67,10 @@ async def retrieve_relevant_atoms(
     job_embedding = await embed_text(job_description)
 
     # Format embedding for pgvector
-    from services.embedding import format_embedding_for_storage
     embedding_str = format_embedding_for_storage(job_embedding)
 
     # Query pgvector for similar atoms
-    # Note: vector dimension must be a constant, not a parameter
-    # ae.embedding is TEXT, need to cast to vector
     from sqlalchemy import text
-
 
     sql = text(f"""
         SELECT a.id, a.context_kind, a.context_json, a.action, a.tools, a.metrics,
@@ -157,10 +154,7 @@ async def generate_bullets(
         })
 
     # Generate bullets with LLM
-    client = get_openai_client()
-
-    # Use chat model for generation
-    model = "gpt-4o-mini"
+    client = get_llm_client()
 
     atoms_json = json.dumps(atom_data, indent=2)
 
@@ -175,8 +169,7 @@ Generate up to {request.max_bullets} tailored resume bullets that match the job 
 Each bullet must cite 1-3 atom IDs in square brackets at the end.
 """
 
-    response = await client.chat.completions.create(
-        model=model,
+    response = await client.chat(
         messages=[
             {"role": "system", "content": GENERATION_PROMPT},
             {"role": "user", "content": user_prompt},
@@ -185,7 +178,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
         response_format={"type": "json_object"},
     )
 
-    content = response.choices[0].message.content
+    content = response.content
     if not content:
         return GenerateResponse(
             bullets=[],
@@ -204,8 +197,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
         )
 
     # Generate job description summary
-    summary_response = await client.chat.completions.create(
-        model=model,
+    summary_response = await client.chat(
         messages=[
             {"role": "system", "content": SUMMARY_PROMPT},
             {"role": "user", "content": request.job_description[:8000]},
@@ -213,7 +205,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
         temperature=0.3,
     )
 
-    summary = summary_response.choices[0].message.content or "Summary unavailable."
+    summary = summary_response.content or "Summary unavailable."
 
     # Convert to response schema
     bullets = [

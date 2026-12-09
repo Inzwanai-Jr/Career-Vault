@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from typing import Final
 
 from schemas import AtomCreate, Source
-from services.embedding import get_openai_client
+from services.llm import get_llm_client, EXTRACTION_PROMPT
 
-# System prompt for atom extraction
+# System prompt for atom extraction (also imported by llm.py for mock detection)
 EXTRACTION_PROMPT: Final[str] = """
 You are an expert career coach. Extract distinct, verifiable career achievements from the provided text.
 
@@ -66,7 +66,7 @@ class ParsedAtom:
 
 async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
     """
-    Use OpenAI to parse resume/text into structured AtomCreate objects.
+    Use LLM to parse resume/text into structured AtomCreate objects.
 
     Args:
         text: Raw text from resume/LinkedIn
@@ -74,13 +74,9 @@ async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
     Returns:
         List of validated AtomCreate objects
     """
-    client = get_openai_client()
+    client = get_llm_client()
 
-    # Use a chat model, not embedding model
-    model = "gpt-4o-mini"  # Fast, cheap, good for extraction
-
-    response = await client.chat.completions.create(
-        model=model,
+    response = await client.chat(
         messages=[
             {"role": "system", "content": EXTRACTION_PROMPT},
             {"role": "user", "content": text[:15000]},  # Limit context
@@ -89,7 +85,7 @@ async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
         response_format={"type": "json_object"},
     )
 
-    content = response.choices[0].message.content
+    content = response.content
     if not content:
         return []
 
