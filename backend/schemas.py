@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 from typing import Literal
 
@@ -228,3 +228,382 @@ class GenerateResponse(BaseModel):
     bullets: list[GeneratedBullet]
     job_description_summary: str
     retrieved_atom_count: int
+
+
+# ── Export ──────────────────────────────────────────────────────────
+
+class ExportRequest(BaseModel):
+    """Request to export achievements to PDF/DOCX/Markdown."""
+    atom_ids: list[str] | None = None  # None = all achievements
+    format: Literal["pdf", "docx", "md"] = "pdf"
+    title: str = "Career Achievements"
+    author: str = "Career Vault User"
+    role_target: str = "Software Engineer"
+
+
+class ExportResponse(BaseModel):
+    """Response with download info."""
+    filename: str
+    format: str
+    atom_count: int
+
+
+# ── Phase 1: Profile & Career OS ────────────────────────────────────
+
+class FileKind(str, Enum):
+    """Type of uploaded profile file."""
+    DEGREE = "degree"
+    CERTIFICATE = "certificate"
+    RESUME = "resume"
+    TRANSCRIPT = "transcript"
+    PORTFOLIO = "portfolio"
+    OTHER = "other"
+
+
+# Profile
+class UserProfileBase(BaseModel):
+    """Base profile fields."""
+    full_name: str = Field(min_length=1, max_length=200)
+    headline: str | None = Field(default=None, max_length=220)
+    summary: str | None = None
+    email: str | None = Field(default=None, pattern=r"^[^@]+@[^@]+\.[^@]+$")
+    phone: str | None = Field(default=None, max_length=50)
+    location: str | None = Field(default=None, max_length=200)
+    linkedin_url: str | None = Field(default=None, max_length=500)
+    github_url: str | None = Field(default=None, max_length=500)
+    portfolio_url: str | None = Field(default=None, max_length=500)
+    target_role: str | None = Field(default=None, max_length=100)
+    target_industries: list[str] = Field(default_factory=list)
+    target_locations: list[str] = Field(default_factory=list)
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    timezone: str = "UTC"
+    locale: str = "en-US"
+
+
+class UserProfileCreate(UserProfileBase):
+    """Request to create/update profile."""
+    pass
+
+
+class UserProfileUpdate(BaseModel):
+    """Request to update profile (all fields optional)."""
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    headline: str | None = Field(default=None, max_length=220)
+    summary: str | None = None
+    email: str | None = Field(default=None, pattern=r"^[^@]+@[^@]+\.[^@]+$")
+    phone: str | None = Field(default=None, max_length=50)
+    location: str | None = Field(default=None, max_length=200)
+    linkedin_url: str | None = Field(default=None, max_length=500)
+    github_url: str | None = Field(default=None, max_length=500)
+    portfolio_url: str | None = Field(default=None, max_length=500)
+    target_role: str | None = Field(default=None, max_length=100)
+    target_industries: list[str] | None = None
+    target_locations: list[str] | None = None
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    timezone: str | None = None
+    locale: str | None = None
+
+
+class UserProfileResponse(UserProfileBase):
+    """Profile with server-generated fields."""
+    id: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Education
+class EducationBase(BaseModel):
+    """Base education fields."""
+    institution: str = Field(min_length=1, max_length=200)
+    degree: str = Field(min_length=1, max_length=200)
+    field_of_study: str | None = Field(default=None, max_length=200)
+    start_date: date | None = None
+    end_date: date | None = None
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    honors: str | None = None
+    activities: str | None = None
+    description: str | None = None
+
+
+class EducationCreate(EducationBase):
+    """Request to create education entry."""
+    pass
+
+
+class EducationUpdate(BaseModel):
+    """Request to update education (all fields optional)."""
+    institution: str | None = Field(default=None, min_length=1, max_length=200)
+    degree: str | None = Field(default=None, min_length=1, max_length=200)
+    field_of_study: str | None = Field(default=None, max_length=200)
+    start_date: date | None = None
+    end_date: date | None = None
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    honors: str | None = None
+    activities: str | None = None
+    description: str | None = None
+
+
+class EducationResponse(EducationBase):
+    """Education with server-generated fields."""
+    id: str
+    profile_id: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Certification
+class CertificationBase(BaseModel):
+    """Base certification fields."""
+    name: str = Field(min_length=1, max_length=200)
+    issuer: str = Field(min_length=1, max_length=200)
+    credential_id: str | None = Field(default=None, max_length=100)
+    credential_url: str | None = Field(default=None, max_length=500)
+    issued_date: date | None = None
+    expires_date: date | None = None
+    skills: list[str] = Field(default_factory=list)
+
+
+class CertificationCreate(CertificationBase):
+    """Request to create certification entry."""
+    pass
+
+
+class CertificationUpdate(BaseModel):
+    """Request to update certification (all fields optional)."""
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    issuer: str | None = Field(default=None, min_length=1, max_length=200)
+    credential_id: str | None = Field(default=None, max_length=100)
+    credential_url: str | None = Field(default=None, max_length=500)
+    issued_date: date | None = None
+    expires_date: date | None = None
+    skills: list[str] | None = None
+
+
+class CertificationResponse(CertificationBase):
+    """Certification with server-generated fields."""
+    id: str
+    profile_id: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Profile File
+class ProfileFileBase(BaseModel):
+    """Base profile file fields."""
+    kind: FileKind
+    filename: str
+    content_type: str
+    size_bytes: int = Field(ge=0)
+    storage_path: str
+
+
+class ProfileFileResponse(ProfileFileBase):
+    """Profile file with server-generated fields."""
+    id: str
+    profile_id: str
+    ocr_text: str | None = None
+    parsed_data: dict | None = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Job Board
+class JobSource(str, Enum):
+    """Job board source."""
+    JSEARCH = "jsearch"
+    REMOTEOK = "remoteok"
+    MANUAL = "manual"
+
+
+class JobCardBase(BaseModel):
+    """Base job card fields."""
+    source: JobSource
+    external_id: str | None = None
+    source_url: str | None = Field(default=None, max_length=1000)
+    title: str = Field(min_length=1, max_length=300)
+    company: str = Field(min_length=1, max_length=200)
+    location: str | None = Field(default=None, max_length=200)
+    is_remote: bool = False
+    employment_type: str | None = Field(default=None, max_length=50)
+    experience_level: str | None = Field(default=None, max_length=50)
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    salary_currency: str = "USD"
+    salary_period: str = "yearly"
+    description: str | None = None
+    description_text: str | None = None
+    requirements: list[str] = Field(default_factory=list)
+    responsibilities: list[str] = Field(default_factory=list)
+    benefits: list[str] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)
+    posted_date: date | None = None
+    expires_date: date | None = None
+    company_logo_url: str | None = Field(default=None, max_length=500)
+    company_website: str | None = Field(default=None, max_length=500)
+
+
+class JobCardCreate(JobCardBase):
+    """Request to create job card (manual entry)."""
+    pass
+
+
+class JobCardUpdate(BaseModel):
+    """Request to update job card (all fields optional)."""
+    source: JobSource | None = None
+    external_id: str | None = None
+    source_url: str | None = Field(default=None, max_length=1000)
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    company: str | None = Field(default=None, min_length=1, max_length=200)
+    location: str | None = Field(default=None, max_length=200)
+    is_remote: bool | None = None
+    employment_type: str | None = Field(default=None, max_length=50)
+    experience_level: str | None = Field(default=None, max_length=50)
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    salary_currency: str | None = None
+    salary_period: str | None = None
+    description: str | None = None
+    description_text: str | None = None
+    requirements: list[str] | None = None
+    responsibilities: list[str] | None = None
+    benefits: list[str] | None = None
+    skills: list[str] | None = None
+    posted_date: date | None = None
+    expires_date: date | None = None
+    company_logo_url: str | None = Field(default=None, max_length=500)
+    company_website: str | None = Field(default=None, max_length=500)
+    is_active: bool | None = None
+
+
+class JobCardResponse(JobCardBase):
+    """Job card with server-generated fields."""
+    id: str
+    ingested_at: datetime
+    updated_at: datetime
+    is_active: bool
+    embedding: str | None = None
+    content_hash: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class JobSearchParams(BaseModel):
+    """Parameters for job search/filtering."""
+    query: str | None = None
+    location: str | None = None
+    is_remote: bool | None = None
+    employment_type: str | None = None
+    experience_level: str | None = None
+    salary_min: int | None = Field(default=None, ge=0)
+    source: JobSource | None = None
+    is_active: bool = True
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=20, ge=1, le=100)
+    sort_by: Literal["posted_date", "salary_max", "title", "company"] = "posted_date"
+    sort_order: Literal["asc", "desc"] = "desc"
+
+
+class JobSearchResponse(BaseModel):
+    """Paginated job search results."""
+    jobs: list[JobCardResponse]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+# Verification Result
+class VerificationResultBase(BaseModel):
+    """Base verification result fields."""
+    job_card_id: str | None = None
+    jd_text: str = Field(min_length=1)
+    jd_hash: str = Field(min_length=1, max_length=64)
+    bullets: list[dict] = Field(default_factory=list)
+    matched_atom_ids: list[str] = Field(default_factory=list)
+    unmatched_bullets: list[str] = Field(default_factory=list)
+    overall_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    threshold: float = Field(default=0.78, ge=0.0, le=1.0)
+
+
+class VerificationResultCreate(VerificationResultBase):
+    """Request to create verification result."""
+    pass
+
+
+class VerificationResultResponse(VerificationResultBase):
+    """Verification result with server-generated fields."""
+    id: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Generated Document
+class DocumentKind(str, Enum):
+    """Type of generated document."""
+    RESUME = "resume"
+    COVER_LETTER = "cover_letter"
+    COMBINED = "combined"
+
+
+class GeneratedDocumentBase(BaseModel):
+    """Base generated document fields."""
+    job_card_id: str | None = None
+    verification_result_id: str | None = None
+    kind: DocumentKind
+    title: str = Field(min_length=1, max_length=300)
+    markdown_content: str = Field(min_length=1)
+    pdf_path: str | None = None
+    docx_path: str | None = None
+    atom_ids_used: list[str] = Field(default_factory=list)
+    generation_params: dict = Field(default_factory=dict)
+
+
+class GeneratedDocumentCreate(GeneratedDocumentBase):
+    """Request to create generated document."""
+    pass
+
+
+class GeneratedDocumentUpdate(BaseModel):
+    """Request to update generated document (all fields optional)."""
+    job_card_id: str | None = None
+    verification_result_id: str | None = None
+    kind: DocumentKind | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    markdown_content: str | None = None
+    pdf_path: str | None = None
+    docx_path: str | None = None
+    atom_ids_used: list[str] | None = None
+    generation_params: dict | None = None
+
+
+class GeneratedDocumentResponse(GeneratedDocumentBase):
+    """Generated document with server-generated fields."""
+    id: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# JD Verification + Generation Request
+class VerifyAndGenerateRequest(BaseModel):
+    """Request to verify a JD against atoms and generate tailored documents."""
+    job_card_id: str | None = None  # If provided, use job_card's JD
+    jd_text: str | None = None  # Alternative: paste JD directly
+    generate_resume: bool = True
+    generate_cover_letter: bool = True
+    template: Literal["modern", "classic", "minimal"] = "modern"
+    sections: list[Literal["summary", "experience", "skills", "education", "certifications", "projects"]] = Field(
+        default_factory=lambda: ["summary", "experience", "skills", "education"]
+    )
+    max_bullets_per_role: int = Field(default=5, ge=1, le=10)
