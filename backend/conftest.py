@@ -8,7 +8,17 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from main import app
-from models import AtomEmbeddingTable, AtomTable
+from models import (
+    AtomEmbeddingTable,
+    AtomTable,
+    Certification,
+    Education,
+    GeneratedDocument,
+    JobCard,
+    ProfileFile,
+    UserProfile,
+    VerificationResult,
+)
 
 
 class MockOpenAIClient:
@@ -61,7 +71,42 @@ class MockAsyncSession:
     def __init__(self):
         self._atoms: dict[str, AtomTable] = {}
         self._embeddings: dict[str, AtomEmbeddingTable] = {}
+        self._profiles: dict[str, UserProfile] = {}
+        self._educations: dict[str, Education] = {}
+        self._certifications: dict[str, Certification] = {}
+        self._profile_files: dict[str, ProfileFile] = {}
+        self._job_cards: dict[str, JobCard] = {}
+        self._verification_results: dict[str, VerificationResult] = {}
+        self._generated_documents: dict[str, GeneratedDocument] = {}
         self._committed = False
+
+    def _get_store(self, model):
+        """Get the appropriate storage dict for a model."""
+        if model == AtomTable:
+            return self._atoms
+        elif model == AtomEmbeddingTable:
+            return self._embeddings
+        elif model == UserProfile:
+            return self._profiles
+        elif model == Education:
+            return self._educations
+        elif model == Certification:
+            return self._certifications
+        elif model == ProfileFile:
+            return self._profile_files
+        elif model == JobCard:
+            return self._job_cards
+        elif model == VerificationResult:
+            return self._verification_results
+        elif model == GeneratedDocument:
+            return self._generated_documents
+        return {}
+
+    def _get_table_name(self, model):
+        """Get table name for a model."""
+        if hasattr(model, '__tablename__'):
+            return model.__tablename__
+        return model.__name__.lower()
 
     async def execute(self, stmt, *args, **kwargs):
         """Mock execute for select statements and raw SQL."""
@@ -74,40 +119,42 @@ class MockAsyncSession:
             mock_result.first.return_value = MagicMock(similarity=1.0)
             return mock_result
 
-        # Handle ORM select statements
-        if "AtomTable" in stmt_str or "atoms" in stmt_str:
-            # Return all atoms
-            mock_result = MagicMock()
-            mock_result.scalars.return_value.all.return_value = list(self._atoms.values())
-            return mock_result
-        elif "AtomEmbeddingTable" in stmt_str or "atom_embeddings" in stmt_str:
-            # Return embedding for specific atom_id
-            mock_result = MagicMock()
-            # Check if there's an embedding for this atom
-            # The query is: select(AtomEmbeddingTable).where(AtomEmbeddingTable.atom_id == atom.id)
-            # We need to extract atom_id from the query, but for simplicity just check if we have any embeddings
-            if self._embeddings:
-                # Return the first embedding
-                first_embedding = next(iter(self._embeddings.values()))
-                mock_result.scalars.return_value.first.return_value = first_embedding
-            else:
-                mock_result.scalars.return_value.first.return_value = None
-            mock_result.first.return_value = None
-            return mock_result
+        # Handle ORM select statements - check for each table
+        for model in [AtomTable, AtomEmbeddingTable, UserProfile, Education, Certification,
+                      ProfileFile, JobCard, VerificationResult, GeneratedDocument]:
+            table_name = self._get_table_name(model)
+            if table_name in stmt_str or model.__name__ in stmt_str:
+                store = self._get_store(model)
+                mock_result = MagicMock()
+                mock_result.scalars.return_value.all.return_value = list(store.values())
+                mock_result.scalars.return_value.first.return_value = next(iter(store.values())) if store else None
+                mock_result.first.return_value = next(iter(store.values())) if store else None
+                return mock_result
+
         return MagicMock()
 
     async def get(self, model, ident):
         """Mock get by primary key."""
-        if model == AtomTable:
-            return self._atoms.get(str(ident))
-        return None
+        store = self._get_store(model)
+        return store.get(str(ident))
 
     def add(self, obj):
         """Mock add."""
-        if isinstance(obj, AtomTable):
-            self._atoms[str(obj.id)] = obj
-        elif isinstance(obj, AtomEmbeddingTable):
-            self._embeddings[str(obj.atom_id)] = obj
+        for model, store in [
+            (AtomTable, self._atoms),
+            (AtomEmbeddingTable, self._embeddings),
+            (UserProfile, self._profiles),
+            (Education, self._educations),
+            (Certification, self._certifications),
+            (ProfileFile, self._profile_files),
+            (JobCard, self._job_cards),
+            (VerificationResult, self._verification_results),
+            (GeneratedDocument, self._generated_documents),
+        ]:
+            if isinstance(obj, model):
+                key = str(obj.id) if hasattr(obj, 'id') else str(obj.atom_id)
+                store[key] = obj
+                break
 
     async def flush(self):
         """Mock flush."""
@@ -127,8 +174,21 @@ class MockAsyncSession:
 
     async def delete(self, obj):
         """Mock delete."""
-        if isinstance(obj, AtomTable) and str(obj.id) in self._atoms:
-            del self._atoms[str(obj.id)]
+        for model, store in [
+            (AtomTable, self._atoms),
+            (AtomEmbeddingTable, self._embeddings),
+            (UserProfile, self._profiles),
+            (Education, self._educations),
+            (Certification, self._certifications),
+            (ProfileFile, self._profile_files),
+            (JobCard, self._job_cards),
+            (VerificationResult, self._verification_results),
+            (GeneratedDocument, self._generated_documents),
+        ]:
+            if isinstance(obj, model):
+                key = str(obj.id) if hasattr(obj, 'id') else str(obj.atom_id)
+                store.pop(key, None)
+                break
 
 
 @pytest.fixture(autouse=True)

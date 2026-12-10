@@ -120,6 +120,72 @@ class FileKind(str, PyEnum):
     OTHER = "other"
 
 
+class Education(SQLModel, table=True):
+    """Educational background — degree, institution, dates, honors."""
+    __tablename__ = "education"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    institution: str = Field(nullable=False)
+    degree: str = Field(nullable=False)  # e.g., "Bachelor of Science", "Master of Arts"
+    field_of_study: str | None = Field(default=None)  # e.g., "Computer Science"
+    start_date: date | None = Field(default=None)
+    end_date: date | None = Field(default=None)  # None = in progress / expected graduation
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    honors: str | None = Field(default=None)  # Dean's list, cum laude, etc.
+    activities: str | None = Field(default=None)  # Clubs, societies, projects
+    description: str | None = Field(default=None)  # Relevant coursework, thesis, etc.
+
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
+
+    # No ORM relationship on "many" side to avoid circular ref issues
+    # Access via: session.exec(select(Education).where(Education.profile_id == profile_id))
+
+
+class Certification(SQLModel, table=True):
+    """Professional certifications and licenses."""
+    __tablename__ = "certification"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    name: str = Field(nullable=False)  # e.g., "AWS Certified Solutions Architect"
+    issuer: str = Field(nullable=False)  # e.g., "Amazon Web Services"
+    credential_id: str | None = Field(default=None)  # Cert number / license number
+    credential_url: str | None = Field(default=None)  # Verification URL
+    issued_date: date | None = Field(default=None)
+    expires_date: date | None = Field(default=None)  # None = doesn't expire
+    skills: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))  # Keywords for matching
+
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
+
+    # No ORM relationship on "many" side to avoid circular ref issues
+
+
+class ProfileFile(SQLModel, table=True):
+    """Uploaded files attached to the profile (degrees, certs, resume PDFs, etc.)."""
+    __tablename__ = "profile_file"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    kind: str = Field(nullable=False)  # FileKind enum values
+    filename: str = Field(nullable=False)  # Original filename
+    content_type: str = Field(nullable=False)  # MIME type
+    size_bytes: int = Field(nullable=False)
+    storage_path: str = Field(nullable=False)  # Relative path in volume / object store
+    # Optional metadata
+    ocr_text: str | None = Field(default=None)  # Extracted text for search/parsing
+    parsed_data: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))  # Structured data from document AI
+
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
+
+    # No ORM relationship on "many" side to avoid circular ref issues
+
+
 class UserProfile(SQLModel, table=True):
     """Single-user profile — Career Vault is local-first, single-tenant."""
     __tablename__ = "user_profile"
@@ -149,78 +215,8 @@ class UserProfile(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
 
-    # Relationships
-    educations: list["Education"] = Relationship(back_populates="profile", cascade_delete=True)
-    certifications: list["Certification"] = Relationship(back_populates="profile", cascade_delete=True)
-    files: list["ProfileFile"] = Relationship(back_populates="profile", cascade_delete=True)
-
-
-class Education(SQLModel, table=True):
-    """Educational background — degree, institution, dates, honors."""
-    __tablename__ = "education"
-
-    id: UUID = Field(default_factory=uuid4, primary_key=True)
-    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
-
-    institution: str = Field(nullable=False)
-    degree: str = Field(nullable=False)  # e.g., "Bachelor of Science", "Master of Arts"
-    field_of_study: str | None = Field(default=None)  # e.g., "Computer Science"
-    start_date: date | None = Field(default=None)
-    end_date: date | None = Field(default=None)  # None = in progress / expected graduation
-    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
-    honors: str | None = Field(default=None)  # Dean's list, cum laude, etc.
-    activities: str | None = Field(default=None)  # Clubs, societies, projects
-    description: str | None = Field(default=None)  # Relevant coursework, thesis, etc.
-
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
-
-    # Relationships
-    profile: UserProfile = Relationship(back_populates="educations")
-
-
-class Certification(SQLModel, table=True):
-    """Professional certifications and licenses."""
-    __tablename__ = "certification"
-
-    id: UUID = Field(default_factory=uuid4, primary_key=True)
-    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
-
-    name: str = Field(nullable=False)  # e.g., "AWS Certified Solutions Architect"
-    issuer: str = Field(nullable=False)  # e.g., "Amazon Web Services"
-    credential_id: str | None = Field(default=None)  # Cert number / license number
-    credential_url: str | None = Field(default=None)  # Verification URL
-    issued_date: date | None = Field(default=None)
-    expires_date: date | None = Field(default=None)  # None = doesn't expire
-    skills: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))  # Keywords for matching
-
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
-
-    # Relationships
-    profile: UserProfile = Relationship(back_populates="certifications")
-
-
-class ProfileFile(SQLModel, table=True):
-    """Uploaded files attached to the profile (degrees, certs, resume PDFs, etc.)."""
-    __tablename__ = "profile_file"
-
-    id: UUID = Field(default_factory=uuid4, primary_key=True)
-    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
-
-    kind: str = Field(nullable=False)  # FileKind enum values
-    filename: str = Field(nullable=False)  # Original filename
-    content_type: str = Field(nullable=False)  # MIME type
-    size_bytes: int = Field(nullable=False)
-    storage_path: str = Field(nullable=False)  # Relative path in volume / object store
-    # Optional metadata
-    ocr_text: str | None = Field(default=None)  # Extracted text for search/parsing
-    parsed_data: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))  # Structured data from document AI
-
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
-
-    # Relationships
-    profile: UserProfile = Relationship(back_populates="files")
+    # No ORM relationships to avoid forward-ref resolution issues
+    # Query related objects via foreign key: session.exec(select(Education).where(Education.profile_id == profile.id))
 
 
 class JobSource(str, PyEnum):
