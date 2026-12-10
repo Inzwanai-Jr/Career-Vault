@@ -283,8 +283,6 @@ class UserProfileBase(BaseModel):
 
 class UserProfileCreate(UserProfileBase):
     """Request to create/update profile."""
-    pass
-
 
 class UserProfileUpdate(BaseModel):
     """Request to update profile (all fields optional)."""
@@ -331,8 +329,6 @@ class EducationBase(BaseModel):
 
 class EducationCreate(EducationBase):
     """Request to create education entry."""
-    pass
-
 
 class EducationUpdate(BaseModel):
     """Request to update education (all fields optional)."""
@@ -371,8 +367,6 @@ class CertificationBase(BaseModel):
 
 class CertificationCreate(CertificationBase):
     """Request to create certification entry."""
-    pass
-
 
 class CertificationUpdate(BaseModel):
     """Request to update certification (all fields optional)."""
@@ -453,8 +447,6 @@ class JobCardBase(BaseModel):
 
 class JobCardCreate(JobCardBase):
     """Request to create job card (manual entry)."""
-    pass
-
 
 class JobCardUpdate(BaseModel):
     """Request to update job card (all fields optional)."""
@@ -536,8 +528,6 @@ class VerificationResultBase(BaseModel):
 
 class VerificationResultCreate(VerificationResultBase):
     """Request to create verification result."""
-    pass
-
 
 class VerificationResultResponse(VerificationResultBase):
     """Verification result with server-generated fields."""
@@ -570,8 +560,6 @@ class GeneratedDocumentBase(BaseModel):
 
 class GeneratedDocumentCreate(GeneratedDocumentBase):
     """Request to create generated document."""
-    pass
-
 
 class GeneratedDocumentUpdate(BaseModel):
     """Request to update generated document (all fields optional)."""

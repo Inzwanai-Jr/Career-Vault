@@ -8,7 +8,7 @@ from typing import Final
 from openai import AsyncOpenAI
 
 from config import settings
-from services.llm import get_llm_client, LLMClient
+from services.llm import get_llm_client
 
 # Model constant — single source of truth for embedding dimensions
 EMBEDDING_MODEL: Final[str] = "text-embedding-3-small"
