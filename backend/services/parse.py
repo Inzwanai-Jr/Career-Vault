@@ -4,43 +4,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Final
 
 from schemas import AtomCreate, Source
-from services.llm import get_llm_client, EXTRACTION_PROMPT
-
-# System prompt for atom extraction (also imported by llm.py for mock detection)
-EXTRACTION_PROMPT: Final[str] = """
-You are an expert career coach. Extract distinct, verifiable career achievements from the provided text.
-
-For each achievement, output a JSON object with these fields:
-- context_kind: "experience" | "education" | "project"
-- employer (for experience): company name
-- role_title (for experience): job title
-- institution (for education): school/university name
-- degree (for education): degree name (e.g., "M.S. Computer Science")
-- field_of_study (for education): major/field
-- project_name (for project): project name
-- technologies (for project): comma-separated tech stack
-- start_date: "YYYY-MM-DD" (required)
-- end_date: "YYYY-MM-DD" or null
-- location: optional location string
-- action: one-sentence accomplishment (e.g., "Built a REST API with FastAPI")
-- tools: array of tools/technologies used (e.g., ["Python", "FastAPI", "PostgreSQL"])
-- metrics: array of objects with value (number), unit (string), description (string)
-  - Example: [{"value": 50, "unit": "%", "description": "p95 latency reduction"}]
-- detail: brief 1-2 sentence detail for context
-- source: "self_reported" (default)
-
-Rules:
-1. Only extract concrete, verifiable achievements with specific outcomes
-2. Each metric must have a numeric value and unit
-3. Tools should be specific technologies, not generic skills
-4. Split into separate atoms for distinct accomplishments
-5. Skip generic responsibilities without measurable outcomes
-6. Dates: use 1st of month if only month/year provided
-7. Output ONLY a JSON array of atoms, nothing else
-"""
+from services.llm import EXTRACTION_PROMPT, get_llm_client
 
 
 @dataclass

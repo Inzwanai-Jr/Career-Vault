@@ -1,20 +1,21 @@
 from datetime import date, datetime
-from typing import Literal
+from pathlib import Path
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, Form, HTTPException, UploadFile, Query
-from sqlmodel import select, func
+from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
+from sqlmodel import func, select
 
 from database import SessionDep, init_db
 from models import (
     AtomTable,
-    UserProfile,
-    Education,
     Certification,
-    ProfileFile,
-    JobCard,
-    VerificationResult,
+    Education,
     GeneratedDocument,
+    JobCard,
+    ProfileFile,
+    UserProfile,
+    VerificationResult,
 )
 from schemas import (
     AtomCreate,
@@ -23,46 +24,43 @@ from schemas import (
     BulkCreateRequest,
     BulkCreateResponse,
     BulletRequest,
+    CertificationCreate,
+    CertificationResponse,
+    CertificationUpdate,
+    DocumentKind,
+    EducationCreate,
+    EducationResponse,
+    EducationUpdate,
     ExportRequest,
+    FileKind,
+    GeneratedDocumentResponse,
+    GeneratedDocumentUpdate,
     GenerateResponse,
     ImportPreviewResponse,
-    MatchedMetric,
-    ParsedAtom,
-    Source,
-    VerifiedAtom,
-    VerifyRequest,
-    VerifyResponse,
-    # Phase 1 schemas
-    UserProfileCreate,
-    UserProfileUpdate,
-    UserProfileResponse,
-    EducationCreate,
-    EducationUpdate,
-    EducationResponse,
-    CertificationCreate,
-    CertificationUpdate,
-    CertificationResponse,
-    ProfileFileResponse,
     JobCardCreate,
-    JobCardUpdate,
     JobCardResponse,
-    JobSearchParams,
+    JobCardUpdate,
     JobSearchResponse,
     JobSource,
-    VerificationResultCreate,
+    MatchedMetric,
+    ParsedAtom,
+    ProfileFileResponse,
+    Source,
+    # Phase 1 schemas
+    UserProfileCreate,
+    UserProfileResponse,
+    UserProfileUpdate,
     VerificationResultResponse,
-    GeneratedDocumentCreate,
-    GeneratedDocumentUpdate,
-    GeneratedDocumentResponse,
-    DocumentKind,
+    VerifiedAtom,
     VerifyAndGenerateRequest,
-    FileKind,
+    VerifyRequest,
+    VerifyResponse,
 )
+from services.export import export_achievements
 from services.extract import extract_text, validate_file_size
 from services.generate import generate_bullets
 from services.parse import parse_text_to_atoms
 from services.verifier import store_atom_embedding, verify_bullet
-from services.export import export_achievements
 
 app = FastAPI(title="Career Vault API")
 
@@ -570,7 +568,7 @@ async def delete_certification(cert_id: UUID, session: SessionDep):
 @app.post("/api/v1/profile/files", response_model=ProfileFileResponse, status_code=201)
 async def create_profile_file(
     file: UploadFile,
-    kind: FileKind = Form(...),
+    kind: Annotated[FileKind, Form()],
     session: SessionDep = None,
 ):
     """Upload a profile file (degree, certificate, resume, etc.)."""
@@ -588,8 +586,6 @@ async def create_profile_file(
         raise HTTPException(status_code=413, detail="File too large. Max 10MB.")
 
     # Save to storage volume (simplified - in production use object storage)
-    import os
-    from pathlib import Path
     storage_dir = Path("/app/storage/profile_files")
     storage_dir.mkdir(parents=True, exist_ok=True)
 
@@ -668,18 +664,18 @@ async def create_job_card(job_in: JobCardCreate, session: SessionDep):
 @app.get("/api/v1/jobs", response_model=JobSearchResponse)
 async def search_jobs(
     session: SessionDep,
-    query: str | None = Query(default=None),
-    location: str | None = Query(default=None),
-    is_remote: bool | None = Query(default=None),
-    employment_type: str | None = Query(default=None),
-    experience_level: str | None = Query(default=None),
-    salary_min: int | None = Query(default=None, ge=0),
-    source: JobSource | None = Query(default=None),
-    is_active: bool = Query(default=True),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
-    sort_by: Literal["posted_date", "salary_max", "title", "company"] = Query(default="posted_date"),
-    sort_order: Literal["asc", "desc"] = Query(default="desc"),
+    query: Annotated[str | None, Query()] = None,
+    location: Annotated[str | None, Query()] = None,
+    is_remote: Annotated[bool | None, Query()] = None,
+    employment_type: Annotated[str | None, Query()] = None,
+    experience_level: Annotated[str | None, Query()] = None,
+    salary_min: Annotated[int | None, Query(ge=0)] = None,
+    source: Annotated[JobSource | None, Query()] = None,
+    is_active: Annotated[bool, Query()] = True,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    sort_by: Annotated[Literal["posted_date", "salary_max", "title", "company"], Query()] = "posted_date",
+    sort_order: Annotated[Literal["asc", "desc"], Query()] = "desc",
 ):
     """Search and filter job cards with pagination."""
     stmt = select(JobCard)
@@ -786,9 +782,8 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
         raise HTTPException(status_code=400, detail="JD text required (either job_card_id or jd_text)")
 
     # Import verification and generation services
-    from services.verifier import verify_bullet
+    from schemas import BulletRequest
     from services.generate import generate_bullets
-    from schemas import BulletRequest, Metric
 
     # Create a bullet request for verification (we'll verify each generated bullet)
     # First, generate bullets for this JD
@@ -941,8 +936,9 @@ async def _build_resume_markdown(
     sections: list[str],
 ) -> str:
     """Build resume markdown from atoms."""
-    from models import AtomTable
     from uuid import UUID
+
+    from models import AtomTable
 
     atoms = []
     if atom_ids:
@@ -1000,8 +996,9 @@ async def _build_cover_letter_markdown(
     template: str,
 ) -> str:
     """Build cover letter markdown from atoms."""
-    from models import AtomTable
     from uuid import UUID
+
+    from models import AtomTable
 
     atoms = []
     if atom_ids:
@@ -1039,8 +1036,8 @@ Sincerely,
 @app.get("/api/v1/documents", response_model=list[GeneratedDocumentResponse])
 async def list_documents(
     session: SessionDep,
-    job_card_id: UUID | None = Query(default=None),
-    kind: DocumentKind | None = Query(default=None),
+    job_card_id: Annotated[UUID | None, Query()] = None,
+    kind: Annotated[DocumentKind | None, Query()] = None,
 ):
     """List generated documents with optional filters."""
     stmt = select(GeneratedDocument)

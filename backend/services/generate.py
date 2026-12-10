@@ -4,40 +4,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Final
 
 from schemas import Atom, BulletRequest, GeneratedBullet, GenerateResponse
-from services.embedding import EMBEDDING_DIMENSIONS, embed_text, format_embedding_for_storage
-from services.llm import get_llm_client, GENERATION_PROMPT, SUMMARY_PROMPT
-
-# System prompt for bullet generation (also imported by llm.py for mock detection)
-GENERATION_PROMPT: Final[str] = """
-You are an expert resume writer. Generate tailored resume bullets for the given job description using ONLY the provided career atoms.
-
-Rules:
-1. Each bullet MUST cite 1-3 atoms by their IDs (shown as [atom_id] in the atom data)
-2. Each bullet must be 1-2 lines, start with a strong action verb, include quantified outcomes
-3. Only use information from the provided atoms - do not hallucinate
-4. Match the job description's keywords and requirements
-5. Output ONLY a JSON object with "bullets" array, each having: bullet, atom_ids, confidence
-6. Confidence (0-1): how well the bullet is supported by the cited atoms
-
-Example output:
-{
-  "bullets": [
-    {
-      "bullet": "Led a team of 5 engineers to build a real-time analytics platform processing 10M events/day, reducing latency by 40% [086e30df-0343-431e-ba8e-5f0112ce3c2b]",
-      "atom_ids": ["086e30df-0343-431e-ba8e-5f0112ce3c2b"],
-      "confidence": 0.95
-    }
-  ]
-}
-"""
-
-# System prompt for job description summary
-SUMMARY_PROMPT: Final[str] = """
-Summarize the key requirements, technologies, and desired outcomes from this job description in 2-3 sentences. Focus on what a candidate needs to demonstrate.
-"""
+from services.embedding import (
+    EMBEDDING_DIMENSIONS,
+    embed_text,
+    format_embedding_for_storage,
+)
+from services.llm import GENERATION_PROMPT, SUMMARY_PROMPT, get_llm_client
 
 
 @dataclass

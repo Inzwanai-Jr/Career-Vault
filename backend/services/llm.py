@@ -24,7 +24,6 @@ from typing import Final
 
 from config import settings
 
-
 # Prompt constants — shared by parse.py, generate.py, and mock detection in llm.py
 EXTRACTION_PROMPT: Final[str] = """
 You are an expert career coach. Extract distinct, verifiable career achievements from the provided text.
@@ -107,7 +106,6 @@ class LLMClient(ABC):
         response_format: dict | None = None,
     ) -> LLMResponse:
         """Generate text from prompt."""
-        pass
 
     @abstractmethod
     async def chat(
@@ -118,7 +116,6 @@ class LLMClient(ABC):
         response_format: dict | None = None,
     ) -> LLMResponse:
         """Chat completion with message history."""
-        pass
 
 
 class OpenAIClient(LLMClient):
