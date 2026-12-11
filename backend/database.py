@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from typing import Annotated
+
+from config import settings
+from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
-
-from config import settings
 
 # Async engine (NullPool for serverless-friendly connection handling)
 engine = create_async_engine(
@@ -23,6 +25,7 @@ async_session_maker = async_sessionmaker(
 async def init_db() -> None:
     """Create all tables (dev only — use Alembic in prod)."""
     import asyncio
+
     max_retries = 10
     for attempt in range(max_retries):
         try:
@@ -49,8 +52,4 @@ async def get_session():
 
 
 # FastAPI dependency type alias
-from typing import Annotated
-
-from fastapi import Depends
-
 SessionDep = Annotated[AsyncSession, Depends(get_session)]

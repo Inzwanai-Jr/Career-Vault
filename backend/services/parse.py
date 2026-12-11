@@ -4,48 +4,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Final
 
 from schemas import AtomCreate, Source
-from services.embedding import get_openai_client
-
-# System prompt for atom extraction
-EXTRACTION_PROMPT: Final[str] = """
-You are an expert career coach. Extract distinct, verifiable career achievements from the provided text.
-
-For each achievement, output a JSON object with these fields:
-- context_kind: "experience" | "education" | "project"
-- employer (for experience): company name
-- role_title (for experience): job title
-- institution (for education): school/university name
-- degree (for education): degree name (e.g., "M.S. Computer Science")
-- field_of_study (for education): major/field
-- project_name (for project): project name
-- technologies (for project): comma-separated tech stack
-- start_date: "YYYY-MM-DD" (required)
-- end_date: "YYYY-MM-DD" or null
-- location: optional location string
-- action: one-sentence accomplishment (e.g., "Built a REST API with FastAPI")
-- tools: array of tools/technologies used (e.g., ["Python", "FastAPI", "PostgreSQL"])
-- metrics: array of objects with value (number), unit (string), description (string)
-  - Example: [{"value": 50, "unit": "%", "description": "p95 latency reduction"}]
-- detail: brief 1-2 sentence detail for context
-- source: "self_reported" (default)
-
-Rules:
-1. Only extract concrete, verifiable achievements with specific outcomes
-2. Each metric must have a numeric value and unit
-3. Tools should be specific technologies, not generic skills
-4. Split into separate atoms for distinct accomplishments
-5. Skip generic responsibilities without measurable outcomes
-6. Dates: use 1st of month if only month/year provided
-7. Output ONLY a JSON array of atoms, nothing else
-"""
+from services.llm import EXTRACTION_PROMPT, get_llm_client
 
 
 @dataclass
 class ParsedAtom:
     """An atom parsed from text before validation."""
+
     context_kind: str
     employer: str | None = None
     role_title: str | None = None
@@ -66,7 +33,7 @@ class ParsedAtom:
 
 async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
     """
-    Use OpenAI to parse resume/text into structured AtomCreate objects.
+    Use LLM to parse resume/text into structured AtomCreate objects.
 
     Args:
         text: Raw text from resume/LinkedIn
@@ -74,13 +41,9 @@ async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
     Returns:
         List of validated AtomCreate objects
     """
-    client = get_openai_client()
+    client = get_llm_client()
 
-    # Use a chat model, not embedding model
-    model = "gpt-4o-mini"  # Fast, cheap, good for extraction
-
-    response = await client.chat.completions.create(
-        model=model,
+    response = await client.chat(
         messages=[
             {"role": "system", "content": EXTRACTION_PROMPT},
             {"role": "user", "content": text[:15000]},  # Limit context
@@ -89,7 +52,7 @@ async def parse_text_to_atoms(text: str) -> list[AtomCreate]:
         response_format={"type": "json_object"},
     )
 
-    content = response.choices[0].message.content
+    content = response.content
     if not content:
         return []
 
@@ -161,11 +124,13 @@ def _convert_to_atom_create(data: dict) -> AtomCreate:
     metrics = []
     for m in data.get("metrics", []):
         if isinstance(m, dict) and "value" in m and "unit" in m:
-            metrics.append(Metric(
-                value=float(m["value"]),
-                unit=str(m["unit"]),
-                description=str(m.get("description", "")),
-            ))
+            metrics.append(
+                Metric(
+                    value=float(m["value"]),
+                    unit=str(m["unit"]),
+                    description=str(m.get("description", "")),
+                )
+            )
 
     return AtomCreate(
         context=context,

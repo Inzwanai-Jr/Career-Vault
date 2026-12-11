@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -11,8 +12,28 @@ if TYPE_CHECKING:
     from schemas import AtomCreate
 
 
+class SourceEnum(StrEnum):
+    """Origin of the atom — cheap, useful for verifier trust weighting."""
+
+    RESUME = "resume"
+    LINKEDIN = "linkedin"
+    INTERVIEW = "interview"
+    SELF_REPORTED = "self_reported"
+    IMPORTED = "imported"
+    OTHER = "other"
+
+
+class ContextKind(StrEnum):
+    """Context type for atoms."""
+
+    EXPERIENCE = "experience"
+    EDUCATION = "education"
+    PROJECT = "project"
+
+
 class AtomTable(SQLModel, table=True):
     """Persistent atom — embeddings live in a separate table when needed (YAGNI)."""
+
     __tablename__ = "atoms"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
@@ -79,12 +100,299 @@ class AtomTable(SQLModel, table=True):
 
 class AtomEmbeddingTable(SQLModel, table=True):
     """Vector embedding for an atom — enables semantic search (pgvector)."""
+
     __tablename__ = "atom_embeddings"
 
     atom_id: UUID = Field(foreign_key="atoms.id", primary_key=True, ondelete="CASCADE")
     embedding: str = Field(sa_column=Column(sa.Text, nullable=False))  # vector(1536) as text
     model_version: str = Field(max_length=64, nullable=False)
     content_hash: str = Field(max_length=64, nullable=False)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
 
     # Note: HNSW index created via migration (not supported declaratively in SQLModel)
+
+
+# ── Phase 1: Profile & Career OS tables ──────────────────────────────
+
+
+class FileKind(StrEnum):
+    """Type of uploaded profile file."""
+
+    DEGREE = "degree"
+    CERTIFICATE = "certificate"
+    RESUME = "resume"
+    TRANSCRIPT = "transcript"
+    PORTFOLIO = "portfolio"
+    OTHER = "other"
+
+
+class Education(SQLModel, table=True):
+    """Educational background — degree, institution, dates, honors."""
+
+    __tablename__ = "education"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    institution: str = Field(nullable=False)
+    degree: str = Field(nullable=False)  # e.g., "Bachelor of Science", "Master of Arts"
+    field_of_study: str | None = Field(default=None)  # e.g., "Computer Science"
+    start_date: date | None = Field(default=None)
+    end_date: date | None = Field(default=None)  # None = in progress / expected graduation
+    gpa: float | None = Field(default=None, ge=0.0, le=4.0)
+    honors: str | None = Field(default=None)  # Dean's list, cum laude, etc.
+    activities: str | None = Field(default=None)  # Clubs, societies, projects
+    description: str | None = Field(default=None)  # Relevant coursework, thesis, etc.
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+    # No ORM relationship on "many" side to avoid circular ref issues
+    # Access via: session.exec(select(Education).where(Education.profile_id == profile_id))
+
+
+class Certification(SQLModel, table=True):
+    """Professional certifications and licenses."""
+
+    __tablename__ = "certification"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    name: str = Field(nullable=False)  # e.g., "AWS Certified Solutions Architect"
+    issuer: str = Field(nullable=False)  # e.g., "Amazon Web Services"
+    credential_id: str | None = Field(default=None)  # Cert number / license number
+    credential_url: str | None = Field(default=None)  # Verification URL
+    issued_date: date | None = Field(default=None)
+    expires_date: date | None = Field(default=None)  # None = doesn't expire
+    skills: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )  # Keywords for matching
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+    # No ORM relationship on "many" side to avoid circular ref issues
+
+
+class ProfileFile(SQLModel, table=True):
+    """Uploaded files attached to the profile (degrees, certs, resume PDFs, etc.)."""
+
+    __tablename__ = "profile_file"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    kind: str = Field(nullable=False)  # FileKind enum values
+    filename: str = Field(nullable=False)  # Original filename
+    content_type: str = Field(nullable=False)  # MIME type
+    size_bytes: int = Field(nullable=False)
+    storage_path: str = Field(nullable=False)  # Relative path in volume / object store
+    # Optional metadata
+    ocr_text: str | None = Field(default=None)  # Extracted text for search/parsing
+    parsed_data: dict | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )  # Structured data from document AI
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+    # No ORM relationship on "many" side to avoid circular ref issues
+
+
+class UserProfile(SQLModel, table=True):
+    """Single-user profile — Career Vault is local-first, single-tenant."""
+
+    __tablename__ = "user_profile"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    # Identity
+    full_name: str = Field(nullable=False)
+    headline: str | None = Field(default=None, max_length=220)  # LinkedIn-style headline
+    summary: str | None = Field(default=None)  # Professional summary / bio
+    # Contact
+    email: str | None = Field(default=None)
+    phone: str | None = Field(default=None)
+    location: str | None = Field(default=None)  # City, State/Country
+    linkedin_url: str | None = Field(default=None)
+    github_url: str | None = Field(default=None)
+    portfolio_url: str | None = Field(default=None)
+    # Targeting
+    target_role: str | None = Field(default=None)  # e.g., "Senior Software Engineer"
+    target_industries: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    target_locations: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )  # Remote, cities
+    salary_min: int | None = Field(default=None)  # Annual USD
+    salary_max: int | None = Field(default=None)
+    # Settings
+    timezone: str = Field(default="UTC")
+    locale: str = Field(default="en-US")
+    # Timestamps
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+    # No ORM relationships to avoid forward-ref resolution issues
+    # Query related objects via foreign key: session.exec(select(Education).where(Education.profile_id == profile.id))
+
+
+class JobSource(StrEnum):
+    """Job board source."""
+
+    JSEARCH = "jsearch"
+    REMOTEOK = "remoteok"
+    MANUAL = "manual"
+
+
+class JobCard(SQLModel, table=True):
+    """Aggregated job posting from JSearch/RemoteOK or manual entry."""
+
+    __tablename__ = "job_card"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Source tracking
+    source: str = Field(nullable=False, index=True)  # JobSource enum
+    external_id: str | None = Field(default=None, index=True)  # Provider's ID
+    source_url: str | None = Field(default=None)  # Original posting URL
+
+    # Core job data
+    title: str = Field(nullable=False, index=True)
+    company: str = Field(nullable=False, index=True)
+    location: str | None = Field(default=None, index=True)  # "San Francisco, CA" or "Remote"
+    is_remote: bool = Field(default=False, index=True)
+    employment_type: str | None = Field(default=None)  # full-time, contract, internship
+    experience_level: str | None = Field(default=None)  # entry, mid, senior, lead, executive
+
+    # Compensation (may be null)
+    salary_min: int | None = Field(default=None)  # Annual USD
+    salary_max: int | None = Field(default=None)
+    salary_currency: str = Field(default="USD")
+    salary_period: str = Field(default="yearly")  # yearly, monthly, hourly
+
+    # Description & requirements
+    description: str | None = Field(default=None)  # Full HTML/text
+    description_text: str | None = Field(default=None)  # Plain text for embedding/search
+    requirements: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    responsibilities: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    benefits: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    skills: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )  # Extracted/normalized
+
+    # Metadata
+    posted_date: date | None = Field(default=None, index=True)
+    expires_date: date | None = Field(default=None)
+    company_logo_url: str | None = Field(default=None)
+    company_website: str | None = Field(default=None)
+
+    # Ingestion tracking
+    ingested_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    is_active: bool = Field(default=True, index=True)
+
+    # Search vector (pgvector) - populated by background job
+    embedding: str | None = Field(
+        default=None, sa_column=Column(sa.Text, nullable=True)
+    )  # vector(1536) as text
+    content_hash: str | None = Field(default=None, max_length=64)
+
+
+class VerificationResult(SQLModel, table=True):
+    """Result of verifying a generated bullet against stored atoms for a specific JD."""
+
+    __tablename__ = "verification_result"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Links
+    job_card_id: UUID | None = Field(foreign_key="job_card.id", default=None, index=True)
+    # If null, this was a manual JD verification (not from job board)
+
+    # Input
+    jd_text: str = Field(nullable=False)  # The job description that was verified against
+    jd_hash: str = Field(max_length=64, nullable=False, index=True)  # For dedup/caching
+
+    # Generated bullets that were verified
+    bullets: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # Each bullet: { "bullet": str, "atom_ids": list[str], "confidence": float }
+
+    # Verification outcome
+    matched_atom_ids: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )
+    unmatched_bullets: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )  # Bullet texts that had no support
+    overall_score: float = Field(default=0.0, ge=0.0, le=1.0)  # Aggregate confidence
+    threshold: float = Field(default=0.78)
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class DocumentKind(StrEnum):
+    """Type of generated document."""
+
+    RESUME = "resume"
+    COVER_LETTER = "cover_letter"
+    COMBINED = "combined"  # Resume + cover letter with page break
+
+
+class GeneratedDocument(SQLModel, table=True):
+    """A tailored resume or cover letter generated for a specific job."""
+
+    __tablename__ = "generated_document"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Links
+    job_card_id: UUID | None = Field(foreign_key="job_card.id", default=None, index=True)
+    verification_result_id: UUID | None = Field(
+        foreign_key="verification_result.id", default=None, index=True
+    )
+
+    kind: str = Field(nullable=False)  # DocumentKind enum
+    title: str = Field(nullable=False)  # e.g., "Resume - Senior Software Engineer at Acme Corp"
+
+    # Content
+    markdown_content: str = Field(nullable=False)  # Source markdown (single source of truth)
+    # Rendered outputs (paths in volume)
+    pdf_path: str | None = Field(default=None)
+    docx_path: str | None = Field(default=None)
+
+    # Metadata
+    atom_ids_used: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    generation_params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    # e.g., { "template": "modern", "sections": ["summary", "experience", "skills", "education"] }
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )

@@ -5,12 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from sqlalchemy import select, text
-
 from database import SessionDep
 from models import AtomEmbeddingTable, AtomTable
 from schemas import AtomContext, Metric
 from services.embedding import embed_text, format_embedding_for_storage
+from sqlalchemy import select, text
 
 # Hybrid scoring weights
 EXACT_WEIGHT: Final[float] = 0.4
@@ -23,13 +22,14 @@ SIMILARITY_THRESHOLD: Final[float] = 0.78
 @dataclass
 class VerifierResult:
     """Result of verifying a generated bullet against stored atoms."""
+
     atom_id: str
-    score: float                    # Combined hybrid score [0, 1]
-    exact_score: float              # Exact match component [0, 1]
-    semantic_score: float           # Semantic similarity component [0, 1]
-    matched_metrics: list[Metric]   # Metrics that matched exactly
-    matched_tools: list[str]        # Tools that matched exactly
-    context: AtomContext            # The atom's context for display
+    score: float  # Combined hybrid score [0, 1]
+    exact_score: float  # Exact match component [0, 1]
+    semantic_score: float  # Semantic similarity component [0, 1]
+    matched_metrics: list[Metric]  # Metrics that matched exactly
+    matched_tools: list[str]  # Tools that matched exactly
+    context: AtomContext  # The atom's context for display
 
 
 async def compute_exact_score(
@@ -97,9 +97,7 @@ async def compute_semantic_score(
 
     # Query for similar atoms using pgvector cosine similarity
     # Uses the HNSW index on atom_embeddings.embedding
-    stmt = select(AtomEmbeddingTable).where(
-        AtomEmbeddingTable.atom_id == atom.id
-    )
+    stmt = select(AtomEmbeddingTable).where(AtomEmbeddingTable.atom_id == atom.id)
     result = await session.execute(stmt)
     atom_embedding_row = result.scalars().first()
 
@@ -114,10 +112,7 @@ async def compute_semantic_score(
         FROM atom_embeddings
         WHERE atom_id = :atom_id
     """)
-    result = await session.execute(
-        sql,
-        {"query_embedding": embedding_str, "atom_id": str(atom.id)}
-    )
+    result = await session.execute(sql, {"query_embedding": embedding_str, "atom_id": str(atom.id)})
     row = result.first()
 
     if row and row.similarity is not None:
@@ -156,9 +151,7 @@ async def verify_bullet(
         )
 
         # Semantic match (60% weight)
-        semantic_score = await compute_semantic_score(
-            bullet_action, bullet_detail, atom, session
-        )
+        semantic_score = await compute_semantic_score(bullet_action, bullet_detail, atom, session)
 
         # Hybrid score
         hybrid_score = (EXACT_WEIGHT * exact_score) + (SEMANTIC_WEIGHT * semantic_score)
@@ -183,15 +176,17 @@ async def verify_bullet(
             else:
                 raise ValueError(f"Unknown context kind: {ctx_kind}")
 
-            results.append(VerifierResult(
-                atom_id=str(atom.id),
-                score=hybrid_score,
-                exact_score=exact_score,
-                semantic_score=semantic_score,
-                matched_metrics=matched_metrics,
-                matched_tools=matched_tools,
-                context=context,
-            ))
+            results.append(
+                VerifierResult(
+                    atom_id=str(atom.id),
+                    score=hybrid_score,
+                    exact_score=exact_score,
+                    semantic_score=semantic_score,
+                    matched_metrics=matched_metrics,
+                    matched_tools=matched_tools,
+                    context=context,
+                )
+            )
 
     # Sort by score descending, take top_k
     results.sort(key=lambda r: r.score, reverse=True)

@@ -4,44 +4,20 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Final
 
 from schemas import Atom, BulletRequest, GeneratedBullet, GenerateResponse
-from services.embedding import EMBEDDING_DIMENSIONS, embed_text, get_openai_client
-
-# System prompt for bullet generation
-GENERATION_PROMPT: Final[str] = """
-You are an expert resume writer. Generate tailored resume bullets for the given job description using ONLY the provided career atoms.
-
-Rules:
-1. Each bullet MUST cite 1-3 atoms by their IDs (shown as [atom_id] in the atom data)
-2. Each bullet must be 1-2 lines, start with a strong action verb, include quantified outcomes
-3. Only use information from the provided atoms - do not hallucinate
-4. Match the job description's keywords and requirements
-5. Output ONLY a JSON object with "bullets" array, each having: bullet, atom_ids, confidence
-6. Confidence (0-1): how well the bullet is supported by the cited atoms
-
-Example output:
-{
-  "bullets": [
-    {
-      "bullet": "Led a team of 5 engineers to build a real-time analytics platform processing 10M events/day, reducing latency by 40% [086e30df-0343-431e-ba8e-5f0112ce3c2b]",
-      "atom_ids": ["086e30df-0343-431e-ba8e-5f0112ce3c2b"],
-      "confidence": 0.95
-    }
-  ]
-}
-"""
-
-# System prompt for job description summary
-SUMMARY_PROMPT: Final[str] = """
-Summarize the key requirements, technologies, and desired outcomes from this job description in 2-3 sentences. Focus on what a candidate needs to demonstrate.
-"""
+from services.embedding import (
+    EMBEDDING_DIMENSIONS,
+    embed_text,
+    format_embedding_for_storage,
+)
+from services.llm import GENERATION_PROMPT, SUMMARY_PROMPT, get_llm_client
 
 
 @dataclass
 class AtomWithEmbedding:
     """An atom with its embedding for similarity search."""
+
     atom: Atom
     embedding: list[float]
 
@@ -66,14 +42,10 @@ async def retrieve_relevant_atoms(
     job_embedding = await embed_text(job_description)
 
     # Format embedding for pgvector
-    from services.embedding import format_embedding_for_storage
     embedding_str = format_embedding_for_storage(job_embedding)
 
     # Query pgvector for similar atoms
-    # Note: vector dimension must be a constant, not a parameter
-    # ae.embedding is TEXT, need to cast to vector
     from sqlalchemy import text
-
 
     sql = text(f"""
         SELECT a.id, a.context_kind, a.context_json, a.action, a.tools, a.metrics,
@@ -90,7 +62,7 @@ async def retrieve_relevant_atoms(
         {
             "embedding": embedding_str,
             "top_k": top_k,
-        }
+        },
     )
 
     rows = result.fetchall()
@@ -147,20 +119,19 @@ async def generate_bullets(
     # Prepare atom data for LLM
     atom_data = []
     for atom in atoms:
-        atom_data.append({
-            "id": atom.id,
-            "context": atom.context.model_dump(mode="json"),
-            "action": atom.action,
-            "tools": atom.tools,
-            "metrics": [m.model_dump(mode="json") for m in atom.metrics],
-            "detail": atom.detail,
-        })
+        atom_data.append(
+            {
+                "id": atom.id,
+                "context": atom.context.model_dump(mode="json"),
+                "action": atom.action,
+                "tools": atom.tools,
+                "metrics": [m.model_dump(mode="json") for m in atom.metrics],
+                "detail": atom.detail,
+            }
+        )
 
     # Generate bullets with LLM
-    client = get_openai_client()
-
-    # Use chat model for generation
-    model = "gpt-4o-mini"
+    client = get_llm_client()
 
     atoms_json = json.dumps(atom_data, indent=2)
 
@@ -175,8 +146,7 @@ Generate up to {request.max_bullets} tailored resume bullets that match the job 
 Each bullet must cite 1-3 atom IDs in square brackets at the end.
 """
 
-    response = await client.chat.completions.create(
-        model=model,
+    response = await client.chat(
         messages=[
             {"role": "system", "content": GENERATION_PROMPT},
             {"role": "user", "content": user_prompt},
@@ -185,7 +155,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
         response_format={"type": "json_object"},
     )
 
-    content = response.choices[0].message.content
+    content = response.content
     if not content:
         return GenerateResponse(
             bullets=[],
@@ -204,8 +174,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
         )
 
     # Generate job description summary
-    summary_response = await client.chat.completions.create(
-        model=model,
+    summary_response = await client.chat(
         messages=[
             {"role": "system", "content": SUMMARY_PROMPT},
             {"role": "user", "content": request.job_description[:8000]},
@@ -213,7 +182,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
         temperature=0.3,
     )
 
-    summary = summary_response.choices[0].message.content or "Summary unavailable."
+    summary = summary_response.content or "Summary unavailable."
 
     # Convert to response schema
     bullets = [
@@ -222,7 +191,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
             atom_ids=b.get("atom_ids", []),
             confidence=float(b.get("confidence", 0.5)),
         )
-        for b in bullets_data[:request.max_bullets]
+        for b in bullets_data[: request.max_bullets]
     ]
 
     return GenerateResponse(

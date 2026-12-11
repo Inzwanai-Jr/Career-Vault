@@ -9,6 +9,7 @@ const navItems = [
   { href: "/import", label: "Import" },
   { href: "/verify", label: "Verify" },
   { href: "/generate", label: "Generate" },
+  { href: "/export", label: "Export" },
 ];
 
 export default function Nav() {
