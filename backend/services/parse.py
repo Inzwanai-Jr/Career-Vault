@@ -12,6 +12,7 @@ from services.llm import EXTRACTION_PROMPT, get_llm_client
 @dataclass
 class ParsedAtom:
     """An atom parsed from text before validation."""
+
     context_kind: str
     employer: str | None = None
     role_title: str | None = None
@@ -123,11 +124,13 @@ def _convert_to_atom_create(data: dict) -> AtomCreate:
     metrics = []
     for m in data.get("metrics", []):
         if isinstance(m, dict) and "value" in m and "unit" in m:
-            metrics.append(Metric(
-                value=float(m["value"]),
-                unit=str(m["unit"]),
-                description=str(m.get("description", "")),
-            ))
+            metrics.append(
+                Metric(
+                    value=float(m["value"]),
+                    unit=str(m["unit"]),
+                    description=str(m.get("description", "")),
+                )
+            )
 
     return AtomCreate(
         context=context,

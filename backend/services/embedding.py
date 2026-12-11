@@ -5,9 +5,8 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Final
 
-from openai import AsyncOpenAI
-
 from config import settings
+from openai import AsyncOpenAI
 from services.llm import get_llm_client
 
 # Model constant — single source of truth for embedding dimensions
@@ -23,12 +22,19 @@ def _get_openai_embedding_client():
         class MockEmbeddings:
             async def create(self, model: str, input, dimensions: int):
                 texts = input if isinstance(input, list) else [input]
-                return type('MockResponse', (), {
-                    'data': [type('MockData', (), {'embedding': [0.1] * dimensions})() for _ in texts]
-                })()
+                return type(
+                    "MockResponse",
+                    (),
+                    {
+                        "data": [
+                            type("MockData", (), {"embedding": [0.1] * dimensions})() for _ in texts
+                        ]
+                    },
+                )()
 
         class MockClient:
             embeddings = MockEmbeddings()
+
         return MockClient()
     return AsyncOpenAI(api_key=settings.openai_api_key)
 
@@ -44,18 +50,33 @@ def get_openai_client():
     llm_client = get_llm_client()
 
     class ChatCompletionsWrapper:
-        async def create(self, model: str, messages, temperature: float, response_format: dict | None = None, max_tokens: int | None = None):
+        async def create(
+            self,
+            model: str,
+            messages,
+            temperature: float,
+            response_format: dict | None = None,
+            max_tokens: int | None = None,
+        ):
             resp = await llm_client.chat(messages, temperature, max_tokens, response_format)
             # Return in OpenAI format
-            return type('MockResponse', (), {
-                'choices': [type('MockChoice', (), {
-                    'message': type('MockMessage', (), {'content': resp.content})()
-                })()]
-            })()
+            return type(
+                "MockResponse",
+                (),
+                {
+                    "choices": [
+                        type(
+                            "MockChoice",
+                            (),
+                            {"message": type("MockMessage", (), {"content": resp.content})()},
+                        )()
+                    ]
+                },
+            )()
 
     class UnifiedClient:
         embeddings = embedding_client.embeddings
-        chat = type('Chat', (), {'completions': ChatCompletionsWrapper()})()
+        chat = type("Chat", (), {"completions": ChatCompletionsWrapper()})()
 
     return UnifiedClient()
 

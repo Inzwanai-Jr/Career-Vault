@@ -6,7 +6,6 @@ from collections.abc import AsyncGenerator
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from main import app
 from models import (
     AtomEmbeddingTable,
@@ -41,10 +40,7 @@ class MockEmbeddings:
 
         # Create mock response
         mock_response = MagicMock()
-        mock_response.data = [
-            MagicMock(embedding=[0.1] * dimensions)
-            for _ in texts
-        ]
+        mock_response.data = [MagicMock(embedding=[0.1] * dimensions) for _ in texts]
         return mock_response
 
 
@@ -104,7 +100,7 @@ class MockAsyncSession:
 
     def _get_table_name(self, model):
         """Get table name for a model."""
-        if hasattr(model, '__tablename__'):
+        if hasattr(model, "__tablename__"):
             return model.__tablename__
         return model.__name__.lower()
 
@@ -120,14 +116,25 @@ class MockAsyncSession:
             return mock_result
 
         # Handle ORM select statements - check for each table
-        for model in [AtomTable, AtomEmbeddingTable, UserProfile, Education, Certification,
-                      ProfileFile, JobCard, VerificationResult, GeneratedDocument]:
+        for model in [
+            AtomTable,
+            AtomEmbeddingTable,
+            UserProfile,
+            Education,
+            Certification,
+            ProfileFile,
+            JobCard,
+            VerificationResult,
+            GeneratedDocument,
+        ]:
             table_name = self._get_table_name(model)
             if table_name in stmt_str or model.__name__ in stmt_str:
                 store = self._get_store(model)
                 mock_result = MagicMock()
                 mock_result.scalars.return_value.all.return_value = list(store.values())
-                mock_result.scalars.return_value.first.return_value = next(iter(store.values())) if store else None
+                mock_result.scalars.return_value.first.return_value = (
+                    next(iter(store.values())) if store else None
+                )
                 mock_result.first.return_value = next(iter(store.values())) if store else None
                 return mock_result
 
@@ -152,7 +159,7 @@ class MockAsyncSession:
             (GeneratedDocument, self._generated_documents),
         ]:
             if isinstance(obj, model):
-                key = str(obj.id) if hasattr(obj, 'id') else str(obj.atom_id)
+                key = str(obj.id) if hasattr(obj, "id") else str(obj.atom_id)
                 store[key] = obj
                 break
 
@@ -186,7 +193,7 @@ class MockAsyncSession:
             (GeneratedDocument, self._generated_documents),
         ]:
             if isinstance(obj, model):
-                key = str(obj.id) if hasattr(obj, 'id') else str(obj.atom_id)
+                key = str(obj.id) if hasattr(obj, "id") else str(obj.atom_id)
                 store.pop(key, None)
                 break
 
@@ -201,6 +208,7 @@ def mock_db_session() -> AsyncGenerator[None, None]:
 
     app.dependency_overrides = {}
     from database import get_session
+
     app.dependency_overrides[get_session] = override_get_session
 
     yield

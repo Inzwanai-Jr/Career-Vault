@@ -5,15 +5,15 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-from sqlmodel import select
-
 from database import SessionDep
 from models import AtomTable
 from schemas import AtomContext, EducationContext, ExperienceContext, ProjectContext
+from sqlmodel import select
 
 # weasyprint for PDF generation (lighter than pandoc + ghostscript)
 try:
     from weasyprint import HTML
+
     WEASYPRINT_AVAILABLE = True
 except ImportError:
     WEASYPRINT_AVAILABLE = False
@@ -59,7 +59,7 @@ def _format_context(ctx: AtomContext) -> str:
         if ctx.start_date:
             start = ctx.start_date.strftime("%b %Y")
             end = ctx.end_date.strftime("%b %Y") if ctx.end_date else "Present"
-            parts.append(f"({start} – {end})")
+            parts.append(f"({start} - {end})")
         return " · ".join(parts)
 
     if isinstance(ctx, EducationContext):
@@ -67,7 +67,7 @@ def _format_context(ctx: AtomContext) -> str:
         if ctx.start_date:
             start = ctx.start_date.strftime("%b %Y")
             end = ctx.end_date.strftime("%b %Y") if ctx.end_date else "Present"
-            parts.append(f"({start} – {end})")
+            parts.append(f"({start} - {end})")
         if ctx.gpa:
             parts.append(f"GPA: {ctx.gpa}")
         return " · ".join(parts)
@@ -79,7 +79,7 @@ def _format_context(ctx: AtomContext) -> str:
         if ctx.start_date:
             start = ctx.start_date.strftime("%b %Y")
             end = ctx.end_date.strftime("%b %Y") if ctx.end_date else "Present"
-            parts.append(f"({start} – {end})")
+            parts.append(f"({start} - {end})")
         return " · ".join(parts)
 
     return "Unknown Context"
@@ -91,7 +91,9 @@ def _format_bullet(atom: AtomTable) -> str:
     if atom.tools:
         parts.append(f"using {', '.join(atom.tools)}")
     if atom.metrics:
-        metric_strs = [f"{m.get('value')} {m.get('unit')} ({m.get('description')})" for m in atom.metrics]
+        metric_strs = [
+            f"{m.get('value')} {m.get('unit')} ({m.get('description')})" for m in atom.metrics
+        ]
         parts.append(f"— {', '.join(metric_strs)}")
     if atom.detail:
         parts.append(f"({atom.detail})")
@@ -141,7 +143,7 @@ def _build_markdown(
         grouped[ctx_key].append(atom)
 
     sections = []
-    for ctx_key, ctx_atoms in grouped.items():
+    for _ctx_key, ctx_atoms in grouped.items():
         ctx = _reconstruct_context(ctx_atoms[0])
         header = _format_context(ctx)
         bullets = "\n".join(f"- {_format_bullet(a)}" for a in ctx_atoms)
@@ -159,8 +161,9 @@ def _build_markdown(
 def _markdown_to_html(markdown: str) -> str:
     """Convert markdown to HTML for weasyprint."""
     import markdown as md
+
     # Convert markdown to HTML
-    html_body = md.markdown(markdown, extensions=['tables', 'fenced_code'])
+    html_body = md.markdown(markdown, extensions=["tables", "fenced_code"])
     # Wrap in basic HTML with styling for PDF
     return f"""<!DOCTYPE html>
 <html>
@@ -194,10 +197,7 @@ async def render_pdf_with_weasyprint(markdown: str, output_path: Path) -> None:
 
     # Run in thread pool since weasyprint is synchronous
     loop = asyncio.get_event_loop()
-    await loop.run_in_executor(
-        None,
-        lambda: HTML(string=html_content).write_pdf(str(output_path))
-    )
+    await loop.run_in_executor(None, lambda: HTML(string=html_content).write_pdf(str(output_path)))
 
 
 async def render_with_pandoc(

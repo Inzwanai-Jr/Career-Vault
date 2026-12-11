@@ -5,12 +5,11 @@ from pathlib import Path
 # Add backend to path for imports
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
+from alembic import context
+from config import settings
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import SQLModel
-
-from alembic import context
-from config import settings
 
 # Import our models and config
 
@@ -69,4 +68,5 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     import asyncio
+
     asyncio.run(run_migrations_online())

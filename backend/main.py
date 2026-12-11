@@ -3,10 +3,8 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
-from sqlmodel import func, select
-
 from database import SessionDep, init_db
+from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
 from models import (
     AtomTable,
     Certification,
@@ -61,6 +59,7 @@ from services.extract import extract_text, validate_file_size
 from services.generate import generate_bullets
 from services.parse import parse_text_to_atoms
 from services.verifier import store_atom_embedding, verify_bullet
+from sqlmodel import func, select
 
 app = FastAPI(title="Career Vault API")
 
@@ -76,6 +75,7 @@ def health_check():
 
 
 # ── Atom CRUD ───────────────────────────────────────────────────
+
 
 @app.post("/api/v1/atoms", response_model=AtomResponse, status_code=201)
 async def create_atom(atom_in: AtomCreate, session: SessionDep):
@@ -170,6 +170,7 @@ async def delete_atom(atom_id: UUID, session: SessionDep):
 
 # ── Verifier ────────────────────────────────────────────────────
 
+
 @app.post("/api/v1/verify", response_model=VerifyResponse)
 async def verify_bullet_endpoint(
     request: VerifyRequest,
@@ -182,6 +183,7 @@ async def verify_bullet_endpoint(
     """
     # Convert request metrics to schema Metric objects
     from schemas import Metric
+
     bullet_metrics = [Metric(**m.model_dump()) for m in request.metrics]
 
     results = await verify_bullet(
@@ -218,6 +220,7 @@ async def verify_bullet_endpoint(
 
 
 # ── Bulk Import ───────────────────────────────────────────────────
+
 
 @app.post("/api/v1/atoms/import/preview", response_model=ImportPreviewResponse)
 async def import_preview(
@@ -268,24 +271,26 @@ async def import_preview(
     # Convert to ParsedAtom for preview
     preview_atoms = []
     for atom in atoms:
-        preview_atoms.append(ParsedAtom(
-            context_kind=atom.context.kind,
-            employer=getattr(atom.context, "employer", None),
-            role_title=getattr(atom.context, "role_title", None),
-            institution=getattr(atom.context, "institution", None),
-            degree=getattr(atom.context, "degree", None),
-            field_of_study=getattr(atom.context, "field_of_study", None),
-            project_name=getattr(atom.context, "project_name", None),
-            technologies=getattr(atom.context, "technologies", None),
-            start_date=str(atom.context.start_date),
-            end_date=str(atom.context.end_date) if atom.context.end_date else None,
-            location=getattr(atom.context, "location", None),
-            action=atom.action,
-            tools=atom.tools,
-            metrics=atom.metrics,
-            detail=atom.detail,
-            source=atom.source,
-        ))
+        preview_atoms.append(
+            ParsedAtom(
+                context_kind=atom.context.kind,
+                employer=getattr(atom.context, "employer", None),
+                role_title=getattr(atom.context, "role_title", None),
+                institution=getattr(atom.context, "institution", None),
+                degree=getattr(atom.context, "degree", None),
+                field_of_study=getattr(atom.context, "field_of_study", None),
+                project_name=getattr(atom.context, "project_name", None),
+                technologies=getattr(atom.context, "technologies", None),
+                start_date=str(atom.context.start_date),
+                end_date=str(atom.context.end_date) if atom.context.end_date else None,
+                location=getattr(atom.context, "location", None),
+                action=atom.action,
+                tools=atom.tools,
+                metrics=atom.metrics,
+                detail=atom.detail,
+                source=atom.source,
+            )
+        )
 
     return ImportPreviewResponse(
         atoms=preview_atoms,
@@ -338,6 +343,7 @@ async def import_bulk_create(
 
 # ── Bullet Generator ────────────────────────────────────────────────
 
+
 @app.post("/api/v1/generate/bullets", response_model=GenerateResponse)
 async def generate_bullets_endpoint(
     request: BulletRequest,
@@ -353,6 +359,7 @@ async def generate_bullets_endpoint(
 
 
 # ── Export ──────────────────────────────────────────────────────────
+
 
 @app.post("/api/v1/export")
 async def export_achievements_endpoint(
@@ -389,6 +396,7 @@ async def export_achievements_endpoint(
 
 
 # ── Phase 1: Profile & Career OS ─────────────────────────────────────
+
 
 # Profile (single-user, single row)
 @app.post("/api/v1/profile", response_model=UserProfileResponse, status_code=201)
@@ -524,7 +532,9 @@ async def list_certifications(session: SessionDep):
     if not profile:
         return []
 
-    result = await session.execute(select(Certification).where(Certification.profile_id == profile.id))
+    result = await session.execute(
+        select(Certification).where(Certification.profile_id == profile.id)
+    )
     return result.scalars().all()
 
 
@@ -591,6 +601,7 @@ async def create_profile_file(
 
     # Generate unique filename
     import uuid
+
     ext = Path(file.filename).suffix
     storage_filename = f"{uuid.uuid4()}{ext}"
     storage_path = storage_dir / storage_filename
@@ -674,7 +685,9 @@ async def search_jobs(
     is_active: Annotated[bool, Query()] = True,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
-    sort_by: Annotated[Literal["posted_date", "salary_max", "title", "company"], Query()] = "posted_date",
+    sort_by: Annotated[
+        Literal["posted_date", "salary_max", "title", "company"], Query()
+    ] = "posted_date",
     sort_order: Annotated[Literal["asc", "desc"], Query()] = "desc",
 ):
     """Search and filter job cards with pagination."""
@@ -779,7 +792,9 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
         jd_text = job.description_text or job.description or ""
 
     if not jd_text:
-        raise HTTPException(status_code=400, detail="JD text required (either job_card_id or jd_text)")
+        raise HTTPException(
+            status_code=400, detail="JD text required (either job_card_id or jd_text)"
+        )
 
     # Import verification and generation services
     from schemas import BulletRequest
@@ -798,6 +813,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
 
     # Verify each generated bullet
     from schemas import VerifyRequest
+
     all_matched_atoms = []
     verified_bullets = []
 
@@ -811,32 +827,41 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
         verify_resp = await verify_bullet_endpoint(verify_req, session)
 
         if verify_resp.matches:
-            verified_bullets.append({
-                "bullet": gen_bullet.bullet,
-                "atom_ids": gen_bullet.atom_ids,
-                "confidence": gen_bullet.confidence,
-                "verification": {
-                    "matched_count": len(verify_resp.matches),
-                    "top_score": verify_resp.matches[0].score if verify_resp.matches else 0,
+            verified_bullets.append(
+                {
+                    "bullet": gen_bullet.bullet,
+                    "atom_ids": gen_bullet.atom_ids,
+                    "confidence": gen_bullet.confidence,
+                    "verification": {
+                        "matched_count": len(verify_resp.matches),
+                        "top_score": verify_resp.matches[0].score if verify_resp.matches else 0,
+                    },
                 }
-            })
+            )
             all_matched_atoms.extend([m.atom_id for m in verify_resp.matches])
         else:
-            verified_bullets.append({
-                "bullet": gen_bullet.bullet,
-                "atom_ids": gen_bullet.atom_ids,
-                "confidence": gen_bullet.confidence,
-                "verification": {
-                    "matched_count": 0,
-                    "top_score": 0,
+            verified_bullets.append(
+                {
+                    "bullet": gen_bullet.bullet,
+                    "atom_ids": gen_bullet.atom_ids,
+                    "confidence": gen_bullet.confidence,
+                    "verification": {
+                        "matched_count": 0,
+                        "top_score": 0,
+                    },
                 }
-            })
+            )
 
     # Calculate overall score
-    overall_score = sum(b["verification"]["top_score"] for b in verified_bullets) / len(verified_bullets) if verified_bullets else 0
+    overall_score = (
+        sum(b["verification"]["top_score"] for b in verified_bullets) / len(verified_bullets)
+        if verified_bullets
+        else 0
+    )
 
     # Create verification result
     import hashlib
+
     jd_hash = hashlib.sha256(jd_text.encode()).hexdigest()[:64]
 
     verification = VerificationResult(
@@ -845,7 +870,9 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
         jd_hash=jd_hash,
         bullets=verified_bullets,
         matched_atom_ids=list(set(all_matched_atoms)),
-        unmatched_bullets=[b["bullet"] for b in verified_bullets if b["verification"]["matched_count"] == 0],
+        unmatched_bullets=[
+            b["bullet"] for b in verified_bullets if b["verification"]["matched_count"] == 0
+        ],
         overall_score=overall_score,
         threshold=0.78,
     )
@@ -966,7 +993,9 @@ sections: {sections}
             md += f"\n### {ctx.get('role_title', 'Role')} at {ctx.get('employer', 'Company')}\n"
             md += f"- {atom.action}\n"
             for metric in atom.metrics:
-                md += f"  - {metric.get('value')} {metric.get('unit')}: {metric.get('description')}\n"
+                md += (
+                    f"  - {metric.get('value')} {metric.get('unit')}: {metric.get('description')}\n"
+                )
 
     if "skills" in sections:
         md += "\n## Skills\n"
@@ -983,7 +1012,7 @@ sections: {sections}
             if ctx.get("kind") == "education":
                 md += f"\n### {ctx.get('degree', 'Degree')}\n"
                 md += f"{ctx.get('institution', 'Institution')}\n"
-                if ctx.get('field_of_study'):
+                if ctx.get("field_of_study"):
                     md += f"Field of Study: {ctx.get('field_of_study')}\n"
 
     return md

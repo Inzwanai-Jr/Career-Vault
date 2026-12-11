@@ -17,6 +17,7 @@ from services.llm import GENERATION_PROMPT, SUMMARY_PROMPT, get_llm_client
 @dataclass
 class AtomWithEmbedding:
     """An atom with its embedding for similarity search."""
+
     atom: Atom
     embedding: list[float]
 
@@ -61,7 +62,7 @@ async def retrieve_relevant_atoms(
         {
             "embedding": embedding_str,
             "top_k": top_k,
-        }
+        },
     )
 
     rows = result.fetchall()
@@ -118,14 +119,16 @@ async def generate_bullets(
     # Prepare atom data for LLM
     atom_data = []
     for atom in atoms:
-        atom_data.append({
-            "id": atom.id,
-            "context": atom.context.model_dump(mode="json"),
-            "action": atom.action,
-            "tools": atom.tools,
-            "metrics": [m.model_dump(mode="json") for m in atom.metrics],
-            "detail": atom.detail,
-        })
+        atom_data.append(
+            {
+                "id": atom.id,
+                "context": atom.context.model_dump(mode="json"),
+                "action": atom.action,
+                "tools": atom.tools,
+                "metrics": [m.model_dump(mode="json") for m in atom.metrics],
+                "detail": atom.detail,
+            }
+        )
 
     # Generate bullets with LLM
     client = get_llm_client()
@@ -188,7 +191,7 @@ Each bullet must cite 1-3 atom IDs in square brackets at the end.
             atom_ids=b.get("atom_ids", []),
             confidence=float(b.get("confidence", 0.5)),
         )
-        for b in bullets_data[:request.max_bullets]
+        for b in bullets_data[: request.max_bullets]
     ]
 
     return GenerateResponse(

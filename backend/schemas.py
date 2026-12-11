@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # ── Source audit enum ───────────────────────────────────────────
 
-class Source(str, Enum):
+
+class Source(StrEnum):
     """Origin of the atom — cheap, useful for verifier trust weighting."""
+
     RESUME = "resume"
     LINKEDIN = "linkedin"
     INTERVIEW = "interview"
@@ -20,21 +22,24 @@ class Source(str, Enum):
 
 # ── Claim components ─────────────────────────────────────────────
 
+
 class Metric(BaseModel):
     """A quantified outcome. Structured so the verifier compares numbers, not substrings."""
+
     value: float
-    unit: str              # "%", "$", "ms", "users", "hrs/week", "GPA", ...
-    description: str       # what the number measures, e.g. "p95 latency reduction"
+    unit: str  # "%", "$", "ms", "users", "hrs/week", "GPA", ...
+    description: str  # what the number measures, e.g. "p95 latency reduction"
 
 
 # ── Context variants (discriminated union on `kind`) ────────────
+
 
 class ExperienceContext(BaseModel):
     kind: Literal["experience"]
     employer: str
     role_title: str
     start_date: date
-    end_date: date | None = None   # None => current role
+    end_date: date | None = None  # None => current role
     location: str | None = None
 
     @field_validator("end_date")
@@ -69,14 +74,16 @@ AtomContext = ExperienceContext | EducationContext | ProjectContext
 
 # ── The atom ────────────────────────────────────────────────────
 
+
 class Atom(BaseModel):
     """One small, individually-embeddable career claim."""
+
     id: str
     context: AtomContext = Field(discriminator="kind")
-    action: str                            # what was done — the generative source
+    action: str  # what was done — the generative source
     tools: list[str] = Field(default_factory=list)
-    metrics: list[Metric] = Field(default_factory=list)   # empty => unquantified claim
-    detail: str | None = None           # nuance the bullet must not contradict
+    metrics: list[Metric] = Field(default_factory=list)  # empty => unquantified claim
+    detail: str | None = None  # nuance the bullet must not contradict
     source: Source = Source.SELF_REPORTED  # audit trail for verifier trust weighting
     created_at: date
     updated_at: date
@@ -87,16 +94,16 @@ class Atom(BaseModel):
         # Discipline guardrail: more than 2 metrics means this is a paragraph,
         # not an atom. Split it into smaller atoms.
         if len(v) > 2:
-            raise ValueError(
-                f"Atom has {len(v)} metrics — split it into smaller atoms (max 2)"
-            )
+            raise ValueError(f"Atom has {len(v)} metrics — split it into smaller atoms (max 2)")
         return v
 
 
 # ── API request/response models ────────────────────────────────
 
+
 class AtomCreate(BaseModel):
     """Input for creating a new atom (id generated server-side)."""
+
     context: AtomContext = Field(discriminator="kind")
     action: str
     tools: list[str] = Field(default_factory=list)
@@ -107,6 +114,7 @@ class AtomCreate(BaseModel):
 
 class AtomUpdate(BaseModel):
     """Input for updating an atom (all fields optional)."""
+
     context: AtomContext | None = Field(default=None, discriminator="kind")
     action: str | None = None
     tools: list[str] | None = None
@@ -117,6 +125,7 @@ class AtomUpdate(BaseModel):
 
 class AtomResponse(Atom):
     """Atom with server-generated fields."""
+
     created_at: date
     updated_at: date
 
@@ -125,8 +134,10 @@ class AtomResponse(Atom):
 
 # ── Verifier request/response ──────────────────────────────────────
 
+
 class VerifyRequest(BaseModel):
     """Input for verifying a generated career bullet."""
+
     action: str
     tools: list[str] = Field(default_factory=list)
     metrics: list[Metric] = Field(default_factory=list)
@@ -136,6 +147,7 @@ class VerifyRequest(BaseModel):
 
 class MatchedMetric(BaseModel):
     """A metric that matched exactly during verification."""
+
     value: float
     unit: str
     description: str
@@ -143,6 +155,7 @@ class MatchedMetric(BaseModel):
 
 class VerifiedAtom(BaseModel):
     """An atom that matched the verified bullet."""
+
     atom_id: str
     score: float
     exact_score: float
@@ -154,6 +167,7 @@ class VerifiedAtom(BaseModel):
 
 class VerifyResponse(BaseModel):
     """Response from verifying a generated career bullet."""
+
     matches: list[VerifiedAtom] = Field(default_factory=list)
     query_action: str
     threshold: float = 0.78
@@ -161,14 +175,17 @@ class VerifyResponse(BaseModel):
 
 # ── Bulk import ──────────────────────────────────────────────────
 
+
 class ImportRequest(BaseModel):
     """Request to parse text/file into atoms."""
+
     text: str | None = None  # Raw text (alternative to file upload)
     # File upload handled via multipart/form-data
 
 
 class ParsedAtom(BaseModel):
     """An atom parsed from text before user confirmation."""
+
     context_kind: str
     employer: str | None = None
     role_title: str | None = None
@@ -189,6 +206,7 @@ class ParsedAtom(BaseModel):
 
 class ImportPreviewResponse(BaseModel):
     """Preview of parsed atoms for user review before saving."""
+
     atoms: list[ParsedAtom] = []
     total_parsed: int
     errors: list[str] = []
@@ -196,11 +214,13 @@ class ImportPreviewResponse(BaseModel):
 
 class BulkCreateRequest(BaseModel):
     """Request to create multiple atoms at once."""
+
     atoms: list[AtomCreate]
 
 
 class BulkCreateResponse(BaseModel):
     """Response from bulk creating atoms."""
+
     created: int
     failed: int
     atoms: list[AtomResponse] = []
@@ -209,8 +229,10 @@ class BulkCreateResponse(BaseModel):
 
 # ── Bullet Generator ──────────────────────────────────────────────
 
+
 class BulletRequest(BaseModel):
     """Request to generate tailored resume bullets for a job description."""
+
     job_description: str
     max_bullets: int = Field(default=5, ge=1, le=10)
     top_k_atoms: int = Field(default=10, ge=1, le=30)
@@ -218,13 +240,15 @@ class BulletRequest(BaseModel):
 
 class GeneratedBullet(BaseModel):
     """A generated bullet with atom citations."""
+
     bullet: str
     atom_ids: list[str]  # IDs of atoms this bullet cites
-    confidence: float    # 0-1, how well the bullet is supported by atoms
+    confidence: float  # 0-1, how well the bullet is supported by atoms
 
 
 class GenerateResponse(BaseModel):
     """Response from generating tailored resume bullets."""
+
     bullets: list[GeneratedBullet]
     job_description_summary: str
     retrieved_atom_count: int
@@ -232,8 +256,10 @@ class GenerateResponse(BaseModel):
 
 # ── Export ──────────────────────────────────────────────────────────
 
+
 class ExportRequest(BaseModel):
     """Request to export achievements to PDF/DOCX/Markdown."""
+
     atom_ids: list[str] | None = None  # None = all achievements
     format: Literal["pdf", "docx", "md"] = "pdf"
     title: str = "Career Achievements"
@@ -243,6 +269,7 @@ class ExportRequest(BaseModel):
 
 class ExportResponse(BaseModel):
     """Response with download info."""
+
     filename: str
     format: str
     atom_count: int
@@ -250,8 +277,10 @@ class ExportResponse(BaseModel):
 
 # ── Phase 1: Profile & Career OS ────────────────────────────────────
 
-class FileKind(str, Enum):
+
+class FileKind(StrEnum):
     """Type of uploaded profile file."""
+
     DEGREE = "degree"
     CERTIFICATE = "certificate"
     RESUME = "resume"
@@ -263,6 +292,7 @@ class FileKind(str, Enum):
 # Profile
 class UserProfileBase(BaseModel):
     """Base profile fields."""
+
     full_name: str = Field(min_length=1, max_length=200)
     headline: str | None = Field(default=None, max_length=220)
     summary: str | None = None
@@ -284,8 +314,10 @@ class UserProfileBase(BaseModel):
 class UserProfileCreate(UserProfileBase):
     """Request to create/update profile."""
 
+
 class UserProfileUpdate(BaseModel):
     """Request to update profile (all fields optional)."""
+
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     headline: str | None = Field(default=None, max_length=220)
     summary: str | None = None
@@ -306,6 +338,7 @@ class UserProfileUpdate(BaseModel):
 
 class UserProfileResponse(UserProfileBase):
     """Profile with server-generated fields."""
+
     id: str
     created_at: datetime
     updated_at: datetime
@@ -316,6 +349,7 @@ class UserProfileResponse(UserProfileBase):
 # Education
 class EducationBase(BaseModel):
     """Base education fields."""
+
     institution: str = Field(min_length=1, max_length=200)
     degree: str = Field(min_length=1, max_length=200)
     field_of_study: str | None = Field(default=None, max_length=200)
@@ -330,8 +364,10 @@ class EducationBase(BaseModel):
 class EducationCreate(EducationBase):
     """Request to create education entry."""
 
+
 class EducationUpdate(BaseModel):
     """Request to update education (all fields optional)."""
+
     institution: str | None = Field(default=None, min_length=1, max_length=200)
     degree: str | None = Field(default=None, min_length=1, max_length=200)
     field_of_study: str | None = Field(default=None, max_length=200)
@@ -345,6 +381,7 @@ class EducationUpdate(BaseModel):
 
 class EducationResponse(EducationBase):
     """Education with server-generated fields."""
+
     id: str
     profile_id: str
     created_at: datetime
@@ -356,6 +393,7 @@ class EducationResponse(EducationBase):
 # Certification
 class CertificationBase(BaseModel):
     """Base certification fields."""
+
     name: str = Field(min_length=1, max_length=200)
     issuer: str = Field(min_length=1, max_length=200)
     credential_id: str | None = Field(default=None, max_length=100)
@@ -368,8 +406,10 @@ class CertificationBase(BaseModel):
 class CertificationCreate(CertificationBase):
     """Request to create certification entry."""
 
+
 class CertificationUpdate(BaseModel):
     """Request to update certification (all fields optional)."""
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     issuer: str | None = Field(default=None, min_length=1, max_length=200)
     credential_id: str | None = Field(default=None, max_length=100)
@@ -381,6 +421,7 @@ class CertificationUpdate(BaseModel):
 
 class CertificationResponse(CertificationBase):
     """Certification with server-generated fields."""
+
     id: str
     profile_id: str
     created_at: datetime
@@ -392,6 +433,7 @@ class CertificationResponse(CertificationBase):
 # Profile File
 class ProfileFileBase(BaseModel):
     """Base profile file fields."""
+
     kind: FileKind
     filename: str
     content_type: str
@@ -401,6 +443,7 @@ class ProfileFileBase(BaseModel):
 
 class ProfileFileResponse(ProfileFileBase):
     """Profile file with server-generated fields."""
+
     id: str
     profile_id: str
     ocr_text: str | None = None
@@ -411,8 +454,9 @@ class ProfileFileResponse(ProfileFileBase):
 
 
 # Job Board
-class JobSource(str, Enum):
+class JobSource(StrEnum):
     """Job board source."""
+
     JSEARCH = "jsearch"
     REMOTEOK = "remoteok"
     MANUAL = "manual"
@@ -420,6 +464,7 @@ class JobSource(str, Enum):
 
 class JobCardBase(BaseModel):
     """Base job card fields."""
+
     source: JobSource
     external_id: str | None = None
     source_url: str | None = Field(default=None, max_length=1000)
@@ -448,8 +493,10 @@ class JobCardBase(BaseModel):
 class JobCardCreate(JobCardBase):
     """Request to create job card (manual entry)."""
 
+
 class JobCardUpdate(BaseModel):
     """Request to update job card (all fields optional)."""
+
     source: JobSource | None = None
     external_id: str | None = None
     source_url: str | None = Field(default=None, max_length=1000)
@@ -478,6 +525,7 @@ class JobCardUpdate(BaseModel):
 
 class JobCardResponse(JobCardBase):
     """Job card with server-generated fields."""
+
     id: str
     ingested_at: datetime
     updated_at: datetime
@@ -490,6 +538,7 @@ class JobCardResponse(JobCardBase):
 
 class JobSearchParams(BaseModel):
     """Parameters for job search/filtering."""
+
     query: str | None = None
     location: str | None = None
     is_remote: bool | None = None
@@ -506,6 +555,7 @@ class JobSearchParams(BaseModel):
 
 class JobSearchResponse(BaseModel):
     """Paginated job search results."""
+
     jobs: list[JobCardResponse]
     total: int
     page: int
@@ -516,6 +566,7 @@ class JobSearchResponse(BaseModel):
 # Verification Result
 class VerificationResultBase(BaseModel):
     """Base verification result fields."""
+
     job_card_id: str | None = None
     jd_text: str = Field(min_length=1)
     jd_hash: str = Field(min_length=1, max_length=64)
@@ -529,8 +580,10 @@ class VerificationResultBase(BaseModel):
 class VerificationResultCreate(VerificationResultBase):
     """Request to create verification result."""
 
+
 class VerificationResultResponse(VerificationResultBase):
     """Verification result with server-generated fields."""
+
     id: str
     created_at: datetime
 
@@ -538,8 +591,9 @@ class VerificationResultResponse(VerificationResultBase):
 
 
 # Generated Document
-class DocumentKind(str, Enum):
+class DocumentKind(StrEnum):
     """Type of generated document."""
+
     RESUME = "resume"
     COVER_LETTER = "cover_letter"
     COMBINED = "combined"
@@ -547,6 +601,7 @@ class DocumentKind(str, Enum):
 
 class GeneratedDocumentBase(BaseModel):
     """Base generated document fields."""
+
     job_card_id: str | None = None
     verification_result_id: str | None = None
     kind: DocumentKind
@@ -561,8 +616,10 @@ class GeneratedDocumentBase(BaseModel):
 class GeneratedDocumentCreate(GeneratedDocumentBase):
     """Request to create generated document."""
 
+
 class GeneratedDocumentUpdate(BaseModel):
     """Request to update generated document (all fields optional)."""
+
     job_card_id: str | None = None
     verification_result_id: str | None = None
     kind: DocumentKind | None = None
@@ -576,6 +633,7 @@ class GeneratedDocumentUpdate(BaseModel):
 
 class GeneratedDocumentResponse(GeneratedDocumentBase):
     """Generated document with server-generated fields."""
+
     id: str
     created_at: datetime
     updated_at: datetime
@@ -586,12 +644,13 @@ class GeneratedDocumentResponse(GeneratedDocumentBase):
 # JD Verification + Generation Request
 class VerifyAndGenerateRequest(BaseModel):
     """Request to verify a JD against atoms and generate tailored documents."""
+
     job_card_id: str | None = None  # If provided, use job_card's JD
     jd_text: str | None = None  # Alternative: paste JD directly
     generate_resume: bool = True
     generate_cover_letter: bool = True
     template: Literal["modern", "classic", "minimal"] = "modern"
-    sections: list[Literal["summary", "experience", "skills", "education", "certifications", "projects"]] = Field(
-        default_factory=lambda: ["summary", "experience", "skills", "education"]
-    )
+    sections: list[
+        Literal["summary", "experience", "skills", "education", "certifications", "projects"]
+    ] = Field(default_factory=lambda: ["summary", "experience", "skills", "education"])
     max_bullets_per_role: int = Field(default=5, ge=1, le=10)

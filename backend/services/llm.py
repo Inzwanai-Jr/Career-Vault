@@ -88,6 +88,7 @@ Summarize the key requirements, technologies, and desired outcomes from this job
 @dataclass
 class LLMResponse:
     """Standardized response from any LLM provider."""
+
     content: str
     model: str
     usage: dict | None = None
@@ -121,8 +122,11 @@ class LLMClient(ABC):
 class OpenAIClient(LLMClient):
     """OpenAI / compatible API client."""
 
-    def __init__(self, api_key: str | None = None, base_url: str | None = None, model: str = "gpt-4o-mini"):
+    def __init__(
+        self, api_key: str | None = None, base_url: str | None = None, model: str = "gpt-4o-mini"
+    ):
         from openai import AsyncOpenAI
+
         self.client = AsyncOpenAI(
             api_key=api_key or settings.openai_api_key,
             base_url=base_url,
@@ -164,15 +168,23 @@ class OpenAIClient(LLMClient):
         return LLMResponse(
             content=resp.choices[0].message.content or "",
             model=self.model,
-            usage={"prompt_tokens": resp.usage.prompt_tokens, "completion_tokens": resp.usage.completion_tokens} if resp.usage else None,
+            usage={
+                "prompt_tokens": resp.usage.prompt_tokens,
+                "completion_tokens": resp.usage.completion_tokens,
+            }
+            if resp.usage
+            else None,
         )
 
 
 class OllamaClient(LLMClient):
     """Ollama local LLM client."""
 
-    def __init__(self, base_url: str = "http://host.docker.internal:11434", model: str = "llama3.1:8b"):
+    def __init__(
+        self, base_url: str = "http://host.docker.internal:11434", model: str = "llama3.1:8b"
+    ):
         import httpx
+
         self.base_url = base_url.rstrip("/")
         self.model = model
         self._client = httpx.AsyncClient(timeout=120.0)
@@ -250,55 +262,137 @@ class MockLLMClient(LLMClient):
         response_format: dict | None = None,
     ) -> LLMResponse:
         system_msg = messages[0].get("content", "") if messages else ""
-        is_parsing = "career coach" in system_msg.lower() or "extract distinct" in system_msg.lower()
-        is_generation = "resume writer" in system_msg.lower() or "generate tailored resume" in system_msg.lower()
-        is_export = "EXPORT_PROMPT" in system_msg or ("cover letter" in system_msg.lower() or "interview prep" in system_msg.lower()) and not is_generation
+        is_parsing = (
+            "career coach" in system_msg.lower() or "extract distinct" in system_msg.lower()
+        )
+        is_generation = (
+            "resume writer" in system_msg.lower()
+            or "generate tailored resume" in system_msg.lower()
+        )
+        is_export = "EXPORT_PROMPT" in system_msg or (
+            ("cover letter" in system_msg.lower() or "interview prep" in system_msg.lower())
+            and not is_generation
+        )
 
         if response_format and response_format.get("type") == "json_object":
             if is_parsing:
                 return LLMResponse(
-                    content=json.dumps([
-                        {"context_kind": "experience", "employer": "TechCorp", "role_title": "Senior Software Engineer", "start_date": "2022-01-01", "end_date": "2024-01-01", "location": "San Francisco, CA", "action": "Built a REST API with FastAPI processing 10M requests/day", "tools": ["Python", "FastAPI", "PostgreSQL", "Redis"], "metrics": [{"value": 40, "unit": "%", "description": "latency reduction"}, {"value": 10000000, "unit": "req/day", "description": "throughput"}], "detail": "Designed and implemented high-throughput API serving 10M daily requests with 40% latency improvement", "source": "self_reported"},
-                        {"context_kind": "experience", "employer": "StartupXYZ", "role_title": "Backend Engineer", "start_date": "2020-06-01", "end_date": "2021-12-01", "location": "Remote", "action": "Migrated monolith to microservices architecture on Kubernetes", "tools": ["Python", "Kubernetes", "Docker", "gRPC"], "metrics": [{"value": 50, "unit": "%", "description": "deployment time reduction"}, {"value": 10, "unit": "services", "description": "microservices created"}], "detail": "Led migration of legacy monolith to 10 microservices, reducing deployment time by 50%", "source": "self_reported"},
-                        {"context_kind": "project", "project_name": "Career Vault", "technologies": "Python, FastAPI, PostgreSQL, Next.js, pgvector", "start_date": "2024-01-01", "end_date": "2024-06-01", "action": "Built full-stack career claim management system with RAG-based bullet generation", "tools": ["Python", "FastAPI", "PostgreSQL", "Next.js", "pgvector", "OpenAI"], "metrics": [{"value": 5, "unit": "endpoints", "description": "API endpoints"}, {"value": 99.9, "unit": "%", "description": "test coverage"}], "detail": "Full-stack application for managing verifiable career achievements with AI-powered verification and bullet generation", "source": "self_reported"}
-                    ]),
-                    model="mock"
+                    content=json.dumps(
+                        [
+                            {
+                                "context_kind": "experience",
+                                "employer": "TechCorp",
+                                "role_title": "Senior Software Engineer",
+                                "start_date": "2022-01-01",
+                                "end_date": "2024-01-01",
+                                "location": "San Francisco, CA",
+                                "action": "Built a REST API with FastAPI processing 10M requests/day",
+                                "tools": ["Python", "FastAPI", "PostgreSQL", "Redis"],
+                                "metrics": [
+                                    {"value": 40, "unit": "%", "description": "latency reduction"},
+                                    {
+                                        "value": 10000000,
+                                        "unit": "req/day",
+                                        "description": "throughput",
+                                    },
+                                ],
+                                "detail": "Designed and implemented high-throughput API serving 10M daily requests with 40% latency improvement",
+                                "source": "self_reported",
+                            },
+                            {
+                                "context_kind": "experience",
+                                "employer": "StartupXYZ",
+                                "role_title": "Backend Engineer",
+                                "start_date": "2020-06-01",
+                                "end_date": "2021-12-01",
+                                "location": "Remote",
+                                "action": "Migrated monolith to microservices architecture on Kubernetes",
+                                "tools": ["Python", "Kubernetes", "Docker", "gRPC"],
+                                "metrics": [
+                                    {
+                                        "value": 50,
+                                        "unit": "%",
+                                        "description": "deployment time reduction",
+                                    },
+                                    {
+                                        "value": 10,
+                                        "unit": "services",
+                                        "description": "microservices created",
+                                    },
+                                ],
+                                "detail": "Led migration of legacy monolith to 10 microservices, reducing deployment time by 50%",
+                                "source": "self_reported",
+                            },
+                            {
+                                "context_kind": "project",
+                                "project_name": "Career Vault",
+                                "technologies": "Python, FastAPI, PostgreSQL, Next.js, pgvector",
+                                "start_date": "2024-01-01",
+                                "end_date": "2024-06-01",
+                                "action": "Built full-stack career claim management system with RAG-based bullet generation",
+                                "tools": [
+                                    "Python",
+                                    "FastAPI",
+                                    "PostgreSQL",
+                                    "Next.js",
+                                    "pgvector",
+                                    "OpenAI",
+                                ],
+                                "metrics": [
+                                    {
+                                        "value": 5,
+                                        "unit": "endpoints",
+                                        "description": "API endpoints",
+                                    },
+                                    {"value": 99.9, "unit": "%", "description": "test coverage"},
+                                ],
+                                "detail": "Full-stack application for managing verifiable career achievements with AI-powered verification and bullet generation",
+                                "source": "self_reported",
+                            },
+                        ]
+                    ),
+                    model="mock",
                 )
             if is_generation:
                 return LLMResponse(
-                    content=json.dumps({
-                        "bullets": [
-                            {
-                                "bullet": "Led a team of 5 engineers to build real-time analytics platform processing 10M events/day, reducing latency by 40% [mock-atom-id]",
-                                "atom_ids": ["mock-atom-id"],
-                                "confidence": 0.9
-                            },
-                            {
-                                "bullet": "Built scalable microservices with Python, Kubernetes, and PostgreSQL, improving reliability to 99.99% [mock-atom-id]",
-                                "atom_ids": ["mock-atom-id"],
-                                "confidence": 0.85
-                            },
-                            {
-                                "bullet": "Mentored 10+ engineers and implemented CI/CD pipelines reducing deployment time by 80% [mock-atom-id]",
-                                "atom_ids": ["mock-atom-id"],
-                                "confidence": 0.8
-                            }
-                        ]
-                    }),
-                    model="mock"
+                    content=json.dumps(
+                        {
+                            "bullets": [
+                                {
+                                    "bullet": "Led a team of 5 engineers to build real-time analytics platform processing 10M events/day, reducing latency by 40% [mock-atom-id]",
+                                    "atom_ids": ["mock-atom-id"],
+                                    "confidence": 0.9,
+                                },
+                                {
+                                    "bullet": "Built scalable microservices with Python, Kubernetes, and PostgreSQL, improving reliability to 99.99% [mock-atom-id]",
+                                    "atom_ids": ["mock-atom-id"],
+                                    "confidence": 0.85,
+                                },
+                                {
+                                    "bullet": "Mentored 10+ engineers and implemented CI/CD pipelines reducing deployment time by 80% [mock-atom-id]",
+                                    "atom_ids": ["mock-atom-id"],
+                                    "confidence": 0.8,
+                                },
+                            ]
+                        }
+                    ),
+                    model="mock",
                 )
             if is_export:
                 return LLMResponse(
-                    content=json.dumps({
-                        "resume": "# Mock Resume\n\n## Experience\n- Senior Software Engineer at TechCorp: Built REST API...",
-                        "cover_letter": "Dear Hiring Manager,\n\nI'm writing to express interest...",
-                        "interview_prep": "# Interview Prep\n\n## STAR Stories\n1. ..."
-                    }),
-                    model="mock"
+                    content=json.dumps(
+                        {
+                            "resume": "# Mock Resume\n\n## Experience\n- Senior Software Engineer at TechCorp: Built REST API...",
+                            "cover_letter": "Dear Hiring Manager,\n\nI'm writing to express interest...",
+                            "interview_prep": "# Interview Prep\n\n## STAR Stories\n1. ...",
+                        }
+                    ),
+                    model="mock",
                 )
         return LLMResponse(
-            content="Mock response for: " + (messages[-1].get("content", "")[:100] if messages else ""),
-            model="mock"
+            content="Mock response for: "
+            + (messages[-1].get("content", "")[:100] if messages else ""),
+            model="mock",
         )
 
 
