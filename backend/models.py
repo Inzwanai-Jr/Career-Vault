@@ -272,6 +272,9 @@ class JobCard(SQLModel, table=True):
     source: str = Field(nullable=False, index=True)  # JobSource enum
     external_id: str | None = Field(default=None, index=True)  # Provider's ID
     source_url: str | None = Field(default=None)  # Original posting URL
+    raw_json: dict | None = Field(
+        default=None, sa_column=Column(JSON, nullable=True)
+    )  # Raw API response
 
     # Core job data
     title: str = Field(nullable=False, index=True)
@@ -280,6 +283,11 @@ class JobCard(SQLModel, table=True):
     is_remote: bool = Field(default=False, index=True)
     employment_type: str | None = Field(default=None)  # full-time, contract, internship
     experience_level: str | None = Field(default=None)  # entry, mid, senior, lead, executive
+    industry: str | None = Field(default=None, index=True)  # Industry/category
+    company_slug: str | None = Field(default=None)  # For RemoteOK company lookup
+    tags: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False)
+    )  # General tags
 
     # Compensation (may be null)
     salary_min: int | None = Field(default=None)  # Annual USD
@@ -319,6 +327,76 @@ class JobCard(SQLModel, table=True):
         default=None, sa_column=Column(sa.Text, nullable=True)
     )  # vector(1536) as text
     content_hash: str | None = Field(default=None, max_length=64)
+
+    # Full-text search vector (tsvector) - populated by trigger or background job
+    search_vector: str | None = Field(default=None, sa_column=Column(sa.Text, nullable=True))
+
+
+class JobMatch(SQLModel, table=True):
+    """Pre-computed match score between a job and the user profile."""
+
+    __tablename__ = "job_match"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    job_id: UUID = Field(foreign_key="job_card.id", nullable=False, index=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+
+    # Match scores (0-100)
+    overall_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    keyword_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    semantic_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    hard_filter_score: float = Field(default=0.0, ge=0.0, le=100.0)
+
+    # Gaps: skills/requirements from job not in profile
+    gaps_json: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+
+    matched_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class UserJobAction(StrEnum):
+    """User action on a job card."""
+
+    SAVE = "save"
+    UNSAVE = "unsave"
+    APPLY = "apply"
+    DISMISS = "dismiss"
+
+
+class UserJobActionTable(SQLModel, table=True):
+    """User actions on job cards (save, apply, dismiss)."""
+
+    __tablename__ = "user_job_action"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+    job_id: UUID = Field(foreign_key="job_card.id", nullable=False, index=True)
+    action: str = Field(nullable=False)  # UserJobAction enum
+    metadata_json: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # e.g., for APPLY: { "cover_letter": "...", "referral_url": "..." }
+
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class IngestionRun(SQLModel, table=True):
+    """Log of a job ingestion run from external APIs."""
+
+    __tablename__ = "ingestion_run"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    source: str = Field(nullable=False)  # JobSource enum
+    started_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    finished_at: datetime | None = Field(default=None)
+    jobs_fetched: int = Field(default=0)
+    jobs_inserted: int = Field(default=0)
+    jobs_updated: int = Field(default=0)
+    errors_json: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    # e.g., { "errors": [{"job_id": "...", "error": "..."}], "rate_limited": true }
 
 
 class VerificationResult(SQLModel, table=True):
