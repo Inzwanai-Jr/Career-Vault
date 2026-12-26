@@ -135,6 +135,9 @@ class Education(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+    atom_id: UUID | None = Field(
+        foreign_key="atoms.id", default=None, index=True
+    )  # links to the AtomTable row representing this education entry
 
     institution: str = Field(nullable=False)
     degree: str = Field(nullable=False)  # e.g., "Bachelor of Science", "Master of Arts"
