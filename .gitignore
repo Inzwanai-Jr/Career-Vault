@@ -80,6 +80,17 @@ Desktop.ini
 *.bak
 *.swp
 *~
+
+# ---------- Claude Code / agent configs ----------
+.claude/settings.local.json
+.agents/
+skills-lock.json
+
+# ---------- Analysis / test artifacts ----------
+graphify-out/
+mutants/
+backend/mutants/
+test_export.*
 26.3
 =
 CACHED

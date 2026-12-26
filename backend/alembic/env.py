@@ -7,11 +7,11 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from alembic import context
 from config import settings
+
+# Import all models so they're registered in SQLModel.metadata
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import SQLModel
-
-# Import our models and config
 
 # this is the Alembic Config object
 config = context.config

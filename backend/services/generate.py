@@ -121,7 +121,7 @@ async def generate_bullets(
     for atom in atoms:
         atom_data.append(
             {
-                "id": atom.id,
+                "id": str(atom.id),
                 "context": atom.context.model_dump(mode="json"),
                 "action": atom.action,
                 "tools": atom.tools,

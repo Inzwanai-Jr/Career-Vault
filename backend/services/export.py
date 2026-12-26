@@ -269,4 +269,4 @@ async def export_achievements(
 
     await render_with_pandoc(markdown, format, output_path)
 
-    return output_path
+    return str(output_path)
