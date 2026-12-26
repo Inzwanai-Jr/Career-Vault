@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -78,7 +79,7 @@ AtomContext = ExperienceContext | EducationContext | ProjectContext
 class Atom(BaseModel):
     """One small, individually-embeddable career claim."""
 
-    id: str
+    id: UUID
     context: AtomContext = Field(discriminator="kind")
     action: str  # what was done — the generative source
     tools: list[str] = Field(default_factory=list)
@@ -156,7 +157,7 @@ class MatchedMetric(BaseModel):
 class VerifiedAtom(BaseModel):
     """An atom that matched the verified bullet."""
 
-    atom_id: str
+    atom_id: UUID
     score: float
     exact_score: float
     semantic_score: float
@@ -339,7 +340,7 @@ class UserProfileUpdate(BaseModel):
 class UserProfileResponse(UserProfileBase):
     """Profile with server-generated fields."""
 
-    id: str
+    id: UUID
     created_at: datetime
     updated_at: datetime
 
@@ -382,8 +383,8 @@ class EducationUpdate(BaseModel):
 class EducationResponse(EducationBase):
     """Education with server-generated fields."""
 
-    id: str
-    profile_id: str
+    id: UUID
+    profile_id: UUID
     created_at: datetime
     updated_at: datetime
 
@@ -422,8 +423,8 @@ class CertificationUpdate(BaseModel):
 class CertificationResponse(CertificationBase):
     """Certification with server-generated fields."""
 
-    id: str
-    profile_id: str
+    id: UUID
+    profile_id: UUID
     created_at: datetime
     updated_at: datetime
 
@@ -444,8 +445,8 @@ class ProfileFileBase(BaseModel):
 class ProfileFileResponse(ProfileFileBase):
     """Profile file with server-generated fields."""
 
-    id: str
-    profile_id: str
+    id: UUID
+    profile_id: UUID
     ocr_text: str | None = None
     parsed_data: dict | None = None
     created_at: datetime
@@ -460,6 +461,7 @@ class JobSource(StrEnum):
     JSEARCH = "jsearch"
     REMOTEOK = "remoteok"
     MANUAL = "manual"
+    MULTI = "multi"
 
 
 class JobCardBase(BaseModel):
@@ -468,12 +470,16 @@ class JobCardBase(BaseModel):
     source: JobSource
     external_id: str | None = None
     source_url: str | None = Field(default=None, max_length=1000)
+    raw_json: dict | None = None  # Raw API response
     title: str = Field(min_length=1, max_length=300)
     company: str = Field(min_length=1, max_length=200)
     location: str | None = Field(default=None, max_length=200)
     is_remote: bool = False
     employment_type: str | None = Field(default=None, max_length=50)
     experience_level: str | None = Field(default=None, max_length=50)
+    industry: str | None = Field(default=None, max_length=100)
+    company_slug: str | None = Field(default=None, max_length=100)
+    tags: list[str] = Field(default_factory=list)
     salary_min: int | None = Field(default=None, ge=0)
     salary_max: int | None = Field(default=None, ge=0)
     salary_currency: str = "USD"
@@ -500,12 +506,16 @@ class JobCardUpdate(BaseModel):
     source: JobSource | None = None
     external_id: str | None = None
     source_url: str | None = Field(default=None, max_length=1000)
+    raw_json: dict | None = None
     title: str | None = Field(default=None, min_length=1, max_length=300)
     company: str | None = Field(default=None, min_length=1, max_length=200)
     location: str | None = Field(default=None, max_length=200)
     is_remote: bool | None = None
     employment_type: str | None = Field(default=None, max_length=50)
     experience_level: str | None = Field(default=None, max_length=50)
+    industry: str | None = Field(default=None, max_length=100)
+    company_slug: str | None = Field(default=None, max_length=100)
+    tags: list[str] | None = None
     salary_min: int | None = Field(default=None, ge=0)
     salary_max: int | None = Field(default=None, ge=0)
     salary_currency: str | None = None
@@ -526,12 +536,14 @@ class JobCardUpdate(BaseModel):
 class JobCardResponse(JobCardBase):
     """Job card with server-generated fields."""
 
-    id: str
+    id: UUID
     ingested_at: datetime
     updated_at: datetime
     is_active: bool
     embedding: str | None = None
     content_hash: str | None = None
+    search_vector: str | None = None
+    match_score: float | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -544,13 +556,16 @@ class JobSearchParams(BaseModel):
     is_remote: bool | None = None
     employment_type: str | None = None
     experience_level: str | None = None
+    industry: str | None = None
+    tags: str | None = None  # Comma-separated
     salary_min: int | None = Field(default=None, ge=0)
     source: JobSource | None = None
     is_active: bool = True
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
-    sort_by: Literal["posted_date", "salary_max", "title", "company"] = "posted_date"
+    sort_by: Literal["posted_date", "salary_max", "title", "company", "match"] = "posted_date"
     sort_order: Literal["asc", "desc"] = "desc"
+    min_match: int | None = Field(default=None, ge=0, le=100)
 
 
 class JobSearchResponse(BaseModel):
@@ -561,6 +576,113 @@ class JobSearchResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+# Job Match
+class MatchBreakdown(BaseModel):
+    """Match score breakdown."""
+
+    keyword_score: float = Field(ge=0.0, le=100.0)
+    semantic_score: float = Field(ge=0.0, le=100.0)
+    hard_filter_score: float = Field(ge=0.0, le=100.0)
+    gaps: list[str] = Field(default_factory=list)
+
+
+class MatchResponse(BaseModel):
+    """Job match response for a specific job against the profile."""
+
+    job_id: UUID
+    overall_score: float = Field(ge=0.0, le=100.0)
+    breakdown: MatchBreakdown
+    matched_at: datetime
+
+
+class JobMatchBase(BaseModel):
+    """Base job match fields."""
+
+    job_id: UUID
+    profile_id: UUID
+    overall_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    keyword_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    semantic_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    hard_filter_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    gaps_json: dict = Field(default_factory=dict)
+
+
+class JobMatchResponse(JobMatchBase):
+    """Job match with server-generated fields."""
+
+    id: UUID
+    matched_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# User Job Actions
+class UserJobActionEnum(StrEnum):
+    """User action on a job card."""
+
+    SAVE = "save"
+    UNSAVE = "unsave"
+    APPLY = "apply"
+    DISMISS = "dismiss"
+
+
+class UserJobActionBase(BaseModel):
+    """Base user job action fields."""
+
+    profile_id: UUID
+    job_id: UUID
+    action: UserJobActionEnum
+    metadata_json: dict | None = None
+
+
+class UserJobActionResponse(UserJobActionBase):
+    """User job action with server-generated fields."""
+
+    id: UUID
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Ingestion Run
+class IngestionRunBase(BaseModel):
+    """Base ingestion run fields."""
+
+    source: JobSource
+    jobs_fetched: int = 0
+    jobs_inserted: int = 0
+    jobs_updated: int = 0
+    errors_json: dict | None = None
+
+
+class IngestionRunCreate(IngestionRunBase):
+    """Request to create ingestion run log."""
+
+    started_at: datetime
+
+
+class IngestionRunResponse(IngestionRunBase):
+    """Ingestion run with server-generated fields."""
+
+    id: UUID
+    started_at: datetime
+    finished_at: datetime | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+# Job Board Stats
+class JobStatsResponse(BaseModel):
+    """Job board statistics."""
+
+    total_jobs: int
+    active_jobs: int
+    by_source: dict[str, int]
+    by_remote_policy: dict[str, int]
+    by_experience_level: dict[str, int]
+    latest_ingestion: IngestionRunResponse | None = None
 
 
 # Verification Result
@@ -584,7 +706,7 @@ class VerificationResultCreate(VerificationResultBase):
 class VerificationResultResponse(VerificationResultBase):
     """Verification result with server-generated fields."""
 
-    id: str
+    id: UUID
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -634,7 +756,7 @@ class GeneratedDocumentUpdate(BaseModel):
 class GeneratedDocumentResponse(GeneratedDocumentBase):
     """Generated document with server-generated fields."""
 
-    id: str
+    id: UUID
     created_at: datetime
     updated_at: datetime
 
@@ -654,3 +776,10 @@ class VerifyAndGenerateRequest(BaseModel):
         Literal["summary", "experience", "skills", "education", "certifications", "projects"]
     ] = Field(default_factory=lambda: ["summary", "experience", "skills", "education"])
     max_bullets_per_role: int = Field(default=5, ge=1, le=10)
+
+
+class VerifyAndGenerateResponse(BaseModel):
+    """Response from verifying a JD and generating tailored documents."""
+
+    verification: VerificationResultResponse
+    documents: list[GeneratedDocumentResponse]

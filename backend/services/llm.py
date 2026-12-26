@@ -84,6 +84,63 @@ SUMMARY_PROMPT: Final[str] = """
 Summarize the key requirements, technologies, and desired outcomes from this job description in 2-3 sentences. Focus on what a candidate needs to demonstrate.
 """
 
+RESUME_PROMPT: Final[str] = """
+You are an expert resume writer. Generate a complete, tailored resume in markdown format for the given job description using ONLY the provided career atoms and user profile.
+
+Rules:
+1. Use ONLY information from the provided atoms and user profile - do not hallucinate
+2. Match the job description's keywords, requirements, and tone
+3. Include quantified outcomes and specific technologies from the atoms
+4. Cite atom IDs in square brackets where relevant
+5. Output ONLY valid markdown with frontmatter, no extra commentary
+6. Use the specified template style
+
+Frontmatter must include:
+---
+title: "Professional Resume"
+template: {template}
+sections: {sections}
+---
+
+Structure the resume with these sections (only include requested sections):
+- Summary: 2-3 sentences tailored to the job
+- Experience: Reverse chronological, each role with bullets citing atoms
+- Skills: Grouped by category (Languages, Frameworks, Tools, etc.)
+- Education: Degrees with institutions
+- Certifications: If requested
+- Projects: If requested
+
+Template styles:
+- modern: Clean, achievement-focused, metrics prominent
+- classic: Traditional, detailed responsibilities
+- minimal: Concise, one-page style
+"""
+
+COVER_LETTER_PROMPT: Final[str] = """
+You are an expert cover letter writer. Generate a tailored cover letter in markdown format for the given job description using ONLY the provided career atoms and user profile.
+
+Rules:
+1. Use ONLY information from the provided atoms and user profile - do not hallucinate
+2. Address the specific company and role from the job description
+3. Highlight 2-3 most relevant achievements that match the job requirements
+4. Show genuine interest and knowledge of the company/role
+5. Professional tone, 3-4 paragraphs max
+6. Output ONLY valid markdown with frontmatter, no extra commentary
+
+Frontmatter must include:
+---
+title: "Cover Letter"
+template: {template}
+---
+
+Structure:
+- Header with date and hiring manager address
+- Opening: Express interest, mention company/role
+- Body: 2-3 paragraphs connecting your experience to their needs (cite specific achievements)
+- Closing: Call to action, professional sign-off
+- Use [Your Name] placeholder for the signature
+"""
+
 
 @dataclass
 class LLMResponse:
@@ -187,7 +244,9 @@ class OllamaClient(LLMClient):
 
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self._client = httpx.AsyncClient(timeout=120.0)
+        # Increase timeout to handle model loading time and slow CPU inference
+        # Large prompts (1700+ tokens) at ~4.5 tokens/sec on CPU = 380s+ for prompt processing
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=10.0))
 
     async def generate(
         self,

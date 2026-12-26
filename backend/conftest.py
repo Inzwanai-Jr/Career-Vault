@@ -135,7 +135,13 @@ class MockAsyncSession:
                 mock_result.scalars.return_value.first.return_value = (
                     next(iter(store.values())) if store else None
                 )
+                mock_result.scalars.return_value.scalar_one_or_none.return_value = (
+                    next(iter(store.values())) if store else None
+                )
                 mock_result.first.return_value = next(iter(store.values())) if store else None
+                mock_result.scalar_one_or_none.return_value = (
+                    next(iter(store.values())) if store else None
+                )
                 return mock_result
 
         return MagicMock()
