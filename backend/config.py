@@ -20,8 +20,13 @@ class Settings(BaseSettings):
 
     # OpenAI
     openai_api_key: str | None = None
+    openai_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 1536
+
+    # Ollama (local LLM)
+    ollama_base_url: str | None = None
+    ollama_model: str = "llama3.1:8b"
 
 
 settings = Settings()

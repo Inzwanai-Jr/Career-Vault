@@ -546,6 +546,7 @@ export default function ProfilePage() {
           <div className="card">
             <div className="card-body">
               <form onSubmit={handleProfileCreate} className="space-y-5">
+              <form onSubmit={handleProfileSave} className="space-y-5">
                 <div>
                   <label htmlFor="full_name" className="label">Full Name *</label>
                   <input

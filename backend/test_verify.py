@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
-
 from main import app
 
 client = TestClient(app)
@@ -16,9 +15,7 @@ def test_verify_empty_database():
         json={
             "action": "Built a REST API",
             "tools": ["Python", "FastAPI"],
-            "metrics": [
-                {"value": 50, "unit": "%", "description": "latency reduction"}
-            ],
+            "metrics": [{"value": 50, "unit": "%", "description": "latency reduction"}],
             "detail": "Reduced p95 latency by 50% using async patterns",
         },
     )
@@ -33,7 +30,7 @@ def test_verify_with_atom():
     """Verify returns matches when similar atom exists."""
     # First create an atom
     create_response = client.post(
-        "/atoms",
+        "/api/v1/atoms",
         json={
             "context": {
                 "kind": "experience",
@@ -44,9 +41,7 @@ def test_verify_with_atom():
             },
             "action": "Built a REST API with FastAPI",
             "tools": ["Python", "FastAPI", "PostgreSQL"],
-            "metrics": [
-                {"value": 50, "unit": "%", "description": "p95 latency reduction"}
-            ],
+            "metrics": [{"value": 50, "unit": "%", "description": "p95 latency reduction"}],
             "detail": "Reduced p95 latency by 50% using async patterns",
             "source": "self_reported",
         },
@@ -59,9 +54,7 @@ def test_verify_with_atom():
         json={
             "action": "Built a REST API with FastAPI",
             "tools": ["Python", "FastAPI"],
-            "metrics": [
-                {"value": 50, "unit": "%", "description": "latency reduction"}
-            ],
+            "metrics": [{"value": 50, "unit": "%", "description": "latency reduction"}],
             "detail": "Reduced p95 latency by 50% using async patterns",
         },
     )
@@ -77,7 +70,7 @@ def test_verify_top_k():
     # Create multiple atoms
     for i in range(3):
         client.post(
-            "/atoms",
+            "/api/v1/atoms",
             json={
                 "context": {
                     "kind": "experience",
