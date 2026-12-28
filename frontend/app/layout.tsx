@@ -1,4 +1,5 @@
-import type { Metadata, LayoutProps } from "next";
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./styles/theme.css";
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
@@ -33,8 +34,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Nav />
           <main className="flex-1">{children}</main>
         </Providers>
-        <Nav />
-        <main className="flex-1">{children}</main>
       </body>
     </html>
   );
