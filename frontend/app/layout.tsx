@@ -33,8 +33,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Nav />
           <main className="flex-1">{children}</main>
         </Providers>
-        <Nav />
-        <main className="flex-1">{children}</main>
       </body>
     </html>
   );
