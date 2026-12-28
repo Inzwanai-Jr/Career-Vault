@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, LayoutProps } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./styles/theme.css";
