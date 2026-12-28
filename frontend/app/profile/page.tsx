@@ -221,6 +221,46 @@ export default function ProfilePage() {
     }
   };
 
+  const handleProfileCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const data = {
+        full_name: profile?.full_name || "",
+        headline: profile?.headline || null,
+        summary: profile?.summary || null,
+        email: profile?.email || "",
+        phone: profile?.phone || null,
+        location: profile?.location || null,
+        linkedin_url: profile?.linkedin_url || null,
+        github_url: profile?.github_url || null,
+        portfolio_url: profile?.portfolio_url || null,
+        target_role: profile?.target_role || null,
+        target_industries: profile?.target_industries || [],
+        target_locations: profile?.target_locations || [],
+        salary_min: profile?.salary_min || null,
+        salary_max: profile?.salary_max || null,
+        timezone: profile?.timezone || "UTC",
+        locale: profile?.locale || "en-US",
+      };
+      const response = await fetch("/api/v1/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const newProfile = await response.json();
+      setProfile(newProfile);
+      setSuccess("Profile created successfully");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Create failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleEduChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setEduForm((prev) => ({ ...prev, [name]: value }));
@@ -505,7 +545,7 @@ export default function ProfilePage() {
 
           <div className="card">
             <div className="card-body">
-              <form onSubmit={handleProfileSave} className="space-y-5">
+              <form onSubmit={handleProfileCreate} className="space-y-5">
                 <div>
                   <label htmlFor="full_name" className="label">Full Name *</label>
                   <input
