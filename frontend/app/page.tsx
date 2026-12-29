@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { profileApi, atomApi, jobApi } from "@/app/lib/api";
+import { profileApi, atomApi, jobApi, Atom } from "@/app/lib/api";
 
 interface Profile {
   id: string;
@@ -16,15 +16,6 @@ interface Profile {
   target_role: string | null;
   target_industries: string[];
   summary: string | null;
-}
-
-interface Atom {
-  id: string;
-  context: {
-    kind: string;
-    [key: string]: unknown;
-  };
-  action: string;
 }
 
 interface JobCard {
@@ -60,7 +51,7 @@ const [educationCount, setEducationCount] = useState(0);
         const [p, a, j, s, e] = await Promise.allSettled([
           profileApi.get(),
           atomApi.list(),
-          jobApi.list({ limit: 5, sort_by: "posted_date" as const, sort_order: "desc" as const }),
+          jobApi.list({ page_size: 5, sort_by: "posted_date" as const, sort_order: "desc" as const }),
           jobApi.stats(),
           profileApi.listEducation(),
         ]);
@@ -68,7 +59,7 @@ const [educationCount, setEducationCount] = useState(0);
         if (!cancelled) {
           if (p.status === "fulfilled") setProfile(p.value);
           if (a.status === "fulfilled") setAtoms(a.value);
-          if (j.status === "fulfilled") setJobs(j.value);
+          if (j.status === "fulfilled") setJobs(j.value.jobs);
           if (s.status === "fulfilled") setStats(s.value);
           if (e.status === "fulfilled") setEducationCount(e.value.length);
         }

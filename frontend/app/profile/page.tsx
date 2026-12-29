@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ChangeEvent } from "react";
+import { useState, useEffect, type FormEvent, type ChangeEvent } from "react";
 
 type Tab = "basics" | "education" | "certifications" | "files" | "targeting";
 
@@ -183,10 +183,11 @@ export default function ProfilePage() {
     }
   };
 
-  const initialized = useState(() => {
-    fetchAll();
-    return true;
-  })[0];
+  const [initialized, setInitialized] = useState(false);
+
+  useEffect(() => {
+    fetchAll().then(() => setInitialized(true));
+  }, []);
 
   const handleProfileChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;

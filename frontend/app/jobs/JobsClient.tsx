@@ -13,7 +13,8 @@ export default function JobsClient() {
     sort_order: "desc" as const
   }), []);
 
-  const { data: jobs, isLoading, error } = useJobs(jobParams);
+  const { data: jobsData, isLoading, error } = useJobs(jobParams);
+  const jobs = jobsData?.jobs;
   const { data: userActions } = useJobActions();
   const jobActionMutation = useJobAction();
 

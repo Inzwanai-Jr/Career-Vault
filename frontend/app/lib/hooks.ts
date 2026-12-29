@@ -1,7 +1,20 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { jobApi, type JobCard, type UserJobActionEnum, type JobSource } from "./api";
+import {
+  jobApi,
+  atomApi,
+  verifyApi,
+  exportApi,
+  type JobCard,
+  type UserJobActionEnum,
+  type JobSource,
+  type Atom,
+  type AtomCreate,
+  type AtomUpdate,
+  type VerifyRequest,
+  type ExportRequest,
+} from "./api";
 
 // Job list hooks
 export function useJobs(params?: {
@@ -83,6 +96,69 @@ export function useJobAction() {
       queryClient.invalidateQueries({ queryKey: ["jobActions"] });
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
     },
+  });
+}
+
+// Atom hooks
+export function useAtoms(params?: { source?: string; context_kind?: string }) {
+  return useQuery({
+    queryKey: ["atoms", params],
+    queryFn: () => atomApi.list(params),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+  });
+}
+
+export function useAtom(id: string | null) {
+  return useQuery({
+    queryKey: ["atom", id],
+    queryFn: () => atomApi.get(id!),
+    enabled: !!id,
+  });
+}
+
+export function useAtomCreate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: AtomCreate) => atomApi.create(data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["atoms"] });
+    },
+  });
+}
+
+export function useAtomUpdate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: AtomUpdate }) =>
+      atomApi.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["atoms"] });
+    },
+  });
+}
+
+export function useAtomDelete() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => atomApi.remove(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["atoms"] });
+    },
+  });
+}
+
+// Verify hook
+export function useVerify() {
+  return useMutation({
+    mutationFn: (data: VerifyRequest) => verifyApi.verify(data),
+  });
+}
+
+// Export hook
+export function useExport() {
+  return useMutation({
+    mutationFn: (data: ExportRequest) => exportApi.export(data),
   });
 }
 

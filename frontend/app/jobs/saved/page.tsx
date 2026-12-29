@@ -6,7 +6,8 @@ import { useJobs, useJobActions, useJobAction } from "@/app/lib/hooks";
 import type { UserJobActionEnum } from "@/app/lib/api";
 
 export default function SavedJobsPage() {
-  const { data: jobs, isLoading, error } = useJobs();
+  const { data: jobsData, isLoading, error } = useJobs();
+  const jobs = jobsData?.jobs;
   const { data: userActions } = useJobActions("save");
   const jobActionMutation = useJobAction();
 

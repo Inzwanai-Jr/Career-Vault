@@ -1,6 +1,10 @@
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
+async function fetchApi<T>(
+  endpoint: string,
+  options?: RequestInit,
+  responseType: "json" | "blob" = "json"
+): Promise<T> {
   const hasBody = options?.body &&
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(options.method?.toUpperCase() || '');
 
@@ -13,12 +17,18 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
   });
 
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ detail: "Unknown error" }));
+    const error = responseType === "blob"
+      ? await res.text().then(t => ({ detail: t || `HTTP error ${res.status}` }))
+      : await res.json().catch(() => ({ detail: "Unknown error" }));
     throw new Error(error.detail || `HTTP error ${res.status}`);
   }
 
   if (res.status === 204) {
     return undefined as T;
+  }
+
+  if (responseType === "blob") {
+    return (await res.blob()) as unknown as T;
   }
 
   return res.json();
@@ -108,6 +118,129 @@ export interface JobCardUpdate {
   tags?: string[];
 }
 
+// ── Metric ──────────────────────────────────────────────────────────
+
+export interface Metric {
+  value: number;
+  unit: string;
+  description: string;
+}
+
+// ── Atom context variants ───────────────────────────────────────────
+
+export interface ExperienceContext {
+  kind: "experience";
+  employer: string;
+  role_title: string;
+  start_date: string;
+  end_date?: string | null;
+  location?: string | null;
+}
+
+export interface EducationContext {
+  kind: "education";
+  institution: string;
+  degree: string;
+  field_of_study: string;
+  start_date: string;
+  end_date?: string | null;
+  gpa?: number | null;
+}
+
+export interface ProjectContext {
+  kind: "project";
+  project_name: string;
+  link?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
+export type AtomContext = ExperienceContext | EducationContext | ProjectContext;
+
+// ── Atom ────────────────────────────────────────────────────────────
+
+export interface Atom {
+  id: string;
+  context: AtomContext;
+  action: string;
+  tools: string[];
+  metrics: Metric[];
+  detail: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AtomCreate {
+  context: AtomContext;
+  action: string;
+  tools?: string[];
+  metrics?: Metric[];
+  detail?: string | null;
+  source?: string;
+}
+
+export interface AtomUpdate {
+  context?: AtomContext;
+  action?: string;
+  tools?: string[];
+  metrics?: Metric[];
+  detail?: string | null;
+  source?: string;
+}
+
+// ── Verify ──────────────────────────────────────────────────────────
+
+export interface VerifyRequest {
+  action: string;
+  tools?: string[];
+  metrics?: Metric[];
+  detail?: string | null;
+  top_k?: number;
+}
+
+export interface MatchedMetric {
+  value: number;
+  unit: string;
+  description: string;
+}
+
+export interface VerifiedAtom {
+  atom_id: string;
+  score: number;
+  exact_score: number;
+  semantic_score: number;
+  matched_metrics: MatchedMetric[];
+  matched_tools: string[];
+  context: AtomContext;
+}
+
+export interface VerifyResponse {
+  matches: VerifiedAtom[];
+  query_action: string;
+  threshold: number;
+}
+
+// ── Export ──────────────────────────────────────────────────────────
+
+export interface ExportRequest {
+  atom_ids?: string[];
+  format: "pdf" | "docx" | "md";
+  title?: string;
+  author?: string;
+  role_target?: string;
+}
+
+// ── Job search response ─────────────────────────────────────────────
+
+export interface JobSearchResponse {
+  jobs: JobCard[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
 export interface MatchBreakdown {
   keyword_score: number;
   semantic_score: number;
@@ -156,7 +289,7 @@ export interface JobStatsResponse {
   recent_ingestion_runs: IngestionRunResponse[];
 }
 
-export type JobSource = "jsearch" | "remoteok";
+export type JobSource = "jsearch" | "remoteok" | "manual" | "multi";
 
 // Generate types
 export interface GeneratedBullet {
@@ -253,8 +386,27 @@ export const atomApi = {
         }
       });
     }
-    return fetchApi<any[]>(`/api/v1/atoms?${searchParams.toString()}`);
+    return fetchApi<Atom[]>(`/api/v1/atoms?${searchParams.toString()}`);
   },
+
+  get: (id: string) => fetchApi<Atom>(`/api/v1/atoms/${id}`),
+
+  create: (data: AtomCreate) =>
+    fetchApi<Atom>("/api/v1/atoms", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  update: (id: string, data: AtomUpdate) =>
+    fetchApi<Atom>(`/api/v1/atoms/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  remove: (id: string) =>
+    fetchApi<void>(`/api/v1/atoms/${id}`, {
+      method: "DELETE",
+    }),
 };
 
 export const generateApi = {
@@ -291,17 +443,32 @@ export const generateApi = {
   getDocument: (id: string) => fetchApi<GeneratedDocument>(`/api/v1/documents/${id}`),
 };
 
+export const verifyApi = {
+  verify: (data: VerifyRequest) =>
+    fetchApi<VerifyResponse>("/api/v1/verify", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+};
+
+export const exportApi = {
+  export: (data: ExportRequest) =>
+    fetchApi<Blob>("/api/v1/export", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }, "blob"),
+};
+
 export const jobApi = {
   list: (params?: {
-    skip?: number;
-    limit?: number;
-    search?: string;
+    page?: number;
+    page_size?: number;
+    query?: string;
     source?: JobSource;
     location?: string;
     is_remote?: boolean;
     industry?: string;
-    min_salary?: number;
-    posted_after?: string;
+    salary_min?: number;
     sort_by?: "posted_date" | "salary_max" | "title" | "company" | "match";
     sort_order?: "asc" | "desc";
     min_match?: number;
@@ -314,8 +481,7 @@ export const jobApi = {
         }
       });
     }
-    return fetchApi<{ jobs: JobCard[] }>(`/api/v1/jobs?${searchParams.toString()}`)
-      .then((res) => res.jobs);
+    return fetchApi<JobSearchResponse>(`/api/v1/jobs?${searchParams.toString()}`);
   },
 
   get: (id: string) => fetchApi<JobCard>(`/api/v1/jobs/${id}`),
