@@ -8,6 +8,8 @@ import {
   exportApi,
   authApi,
   recruiterApi,
+  tailorApi,
+  type TailorResponse,
   type JobCard,
   type UserJobActionEnum,
   type JobSource,
@@ -154,6 +156,12 @@ export function useAtomDelete() {
 export function useVerify() {
   return useMutation({
     mutationFn: (data: VerifyRequest) => verifyApi.verify(data),
+  });
+}
+
+export function useTailor() {
+  return useMutation({
+    mutationFn: (data: { job_description: string }) => tailorApi.tailor(data),
   });
 }
 

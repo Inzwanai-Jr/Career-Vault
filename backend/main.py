@@ -2546,19 +2546,31 @@ template: modern
 
 ## Summary
 
-Experienced professional with a track record of delivering high-impact solutions.
+Add your experience to see your tailored resume.
 
-## Experience
-
-- Delivered scalable solutions for leading technology companies.
-- Improved system performance through targeted optimizations.
-
-## Skills
-
-- Python
-- FastAPI
-- PostgreSQL
+Save your career atoms (experience, education, certifications), then come back here to generate a tailored resume for any job description.
 """
+
+
+def _build_tailor_markdown(job_description: str, gen_response: GenerateResponse) -> str:
+    """Build tailored resume markdown from generated bullets."""
+    lines = [
+        "---",
+        "title: Tailored Resume",
+        "template: modern",
+        "---",
+        "",
+        "# Tailored Resume",
+        "",
+        "## Summary",
+        gen_response.job_description_summary
+        or "Tailored resume generated from your career achievements.",
+        "",
+        "## Tailored Bullets",
+    ]
+    for b in gen_response.bullets:
+        lines.append(f"- {b.bullet}")
+    return "\n".join(lines)
 
 
 @app.post("/api/v1/tailor")
@@ -2569,22 +2581,20 @@ async def tailor(
     _: None = Depends(require_tailor_rate_limit),
     actor: tuple[UUID | None, UUID | None] = Depends(get_actor_or_create),
 ):
-    """Stub tailor endpoint — returns hardcoded markdown and logs analytics.
+    """Generate a tailored resume for the job description.
 
-    Rate limited to 1 run per guest session via require_tailor_rate_limit.
+    Authenticated users get real LLM-generated bullets built from their career
+    atoms. Guests receive an empty-state resume (no career atoms yet) and can
+    retry without consuming a cap. IP rate limit still applies.
     """
     user_id, guest_session_id = actor
 
-    # Per-guest cap: max 1 tailor run per guest session (atomic, concurrency-safe)
-    if guest_session_id is not None:
-        result = await session.execute(
-            update(GuestSessionTable)
-            .where(GuestSessionTable.id == guest_session_id)
-            .where(GuestSessionTable.tailor_runs_count < 1)
-            .values(tailor_runs_count=GuestSessionTable.tailor_runs_count + 1)
-        )
-        if result.rowcount == 0:
-            raise HTTPException(status_code=403, detail="GUEST_LIMIT_REACHED")
+    # Read job description from request body
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    job_description = str(body.get("job_description", "") or "")
 
     # Emit tailor_run_started
     session.add(
@@ -2596,15 +2606,37 @@ async def tailor(
         )
     )
 
+    # Build tailored output: real LLM generation for authenticated users,
+    # starter resume for guests (no career atoms yet).
+    tailored_output = TAILORED_MARKDOWN
+    atom_ids_used: list[str] = []
+    if user_id is not None:
+        try:
+            gen_response = await generate_bullets(
+                BulletRequest(
+                    job_description=job_description,
+                    max_bullets=5,
+                    top_k_atoms=10,
+                ),
+                session,
+                user_id=str(user_id),
+            )
+            if gen_response.bullets:
+                tailored_output = _build_tailor_markdown(job_description, gen_response)
+                atom_ids_used = [aid for b in gen_response.bullets for aid in b.atom_ids]
+        except Exception:
+            # Fall back to the starter resume if generation fails.
+            pass
+
     # Insert generated document with guest_session_id set
     doc = GeneratedDocument(
         user_id=user_id,
         guest_session_id=guest_session_id,
         kind=DocumentKind.RESUME.value,
         title="Tailored Resume",
-        markdown_content=TAILORED_MARKDOWN,
-        atom_ids_used=[],
-        generation_params={},
+        markdown_content=tailored_output,
+        atom_ids_used=atom_ids_used,
+        generation_params={"job_description": job_description},
     )
     session.add(doc)
     await session.flush()
@@ -2622,7 +2654,7 @@ async def tailor(
     await session.flush()
 
     return {
-        "tailored_output": TAILORED_MARKDOWN,
+        "tailored_output": tailored_output,
         "document_id": str(doc.id),
         "actor": "user" if user_id is not None else "guest",
     }

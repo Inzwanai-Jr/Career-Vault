@@ -136,19 +136,17 @@ def test_guest_cookie_max_age_86400():
     assert "Max-Age=86400" in set_cookie
 
 
-def test_guest_tailor_rate_limit_cap():
-    """2nd tailor request returns 403 (per-guest cap: GUEST_LIMIT_REACHED)."""
+def test_guest_tailor_retry_without_cap():
+    """Guest can retry /tailor without consuming a cap (empty state, no atoms yet)."""
     client.cookies.clear()
     resp1 = client.post("/api/v1/tailor", json={"job_description": "Senior Engineer"})
-    assert resp1.status_code in (200, 201), resp1.text
-    # Carry the guest session cookie to the next request (Secure cookies
-    # aren't sent over httpx TestClient's HTTP connection)
+    assert resp1.status_code == 200, resp1.text
     guest_cookie = resp1.cookies.get("guest_session_id")
     assert guest_cookie is not None
     client.cookies.set("guest_session_id", guest_cookie)
+    # 2nd request: no cap consumed, empty state returned again
     resp2 = client.post("/api/v1/tailor", json={"job_description": "Senior Engineer"})
-    assert resp2.status_code == 403, resp2.text
-    assert "GUEST_LIMIT_REACHED" in resp2.text
+    assert resp2.status_code == 200, resp2.text
 
 
 def test_register_merge_with_guest_sets_was_guest_true():
@@ -263,7 +261,7 @@ def test_guest_status_returns_correct_actor():
 def test_rate_limiting_on_guest_tailoring():
     """6 POST /api/v1/tailor requests from same IP -> 429 on 6th (IP rate limit)."""
     client.cookies.clear()
-    # First 5 requests pass IP rate limit (1st gets 200, rest get 403 per-guest cap)
+    # First 5 requests pass IP rate limit (all return 200 empty state; no per-guest cap)
     for _ in range(5):
         client.post("/api/v1/tailor", json={"job_description": "Senior Engineer"})
     # 6th request hits IP rate limit -> 429

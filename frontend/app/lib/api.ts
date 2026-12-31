@@ -305,6 +305,12 @@ export interface GenerateResponse {
   retrieved_atom_count: number;
 }
 
+export interface TailorResponse {
+  tailored_output: string;
+  document_id: string;
+  actor: "user" | "guest";
+}
+
 export interface GeneratedDocument {
   id: string;
   job_card_id: string | null;
@@ -479,6 +485,14 @@ export const generateApi = {
   },
 
   getDocument: (id: string) => fetchApi<GeneratedDocument>(`/api/v1/documents/${id}`),
+};
+
+export const tailorApi = {
+  tailor: (data: { job_description: string }) =>
+    fetchApi<TailorResponse>("/api/v1/tailor", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 };
 
 export const verifyApi = {
