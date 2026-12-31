@@ -1,11 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import JobCard from "@/app/components/JobCard";
-import { useJobs, useJobActions, useJobAction } from "@/app/lib/hooks";
+import { useJobs, useJobActions, useJobAction, useAuth } from "@/app/lib/hooks";
 import type { UserJobActionEnum } from "@/app/lib/api";
 
 export default function SavedJobsPage() {
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
+
   const { data: jobsData, isLoading, error } = useJobs();
   const jobs = jobsData?.jobs;
   const { data: userActions } = useJobActions("save");
@@ -18,6 +29,14 @@ export default function SavedJobsPage() {
   const handleJobAction = (jobId: string, action: UserJobActionEnum) => {
     jobActionMutation.mutate({ jobId, action });
   };
+
+  if (authLoading) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <p>Signing in…</p>
+      </div>
+    );
+  }
 
   if (error) {
     return (

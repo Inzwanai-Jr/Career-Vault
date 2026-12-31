@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useJob, useJobMatch, useJobActions } from "@/app/lib/hooks";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useJob, useJobMatch, useJobActions, useAuth } from "@/app/lib/hooks";
 import JobDetail from "@/app/components/JobDetail";
 
 interface JobDetailClientProps {
@@ -9,12 +11,29 @@ interface JobDetailClientProps {
 }
 
 export default function JobDetailClient({ id }: JobDetailClientProps) {
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
+
   const { data: job, isLoading: jobLoading, error: jobError } = useJob(id);
   const { data: match } = useJobMatch(id);
   const { data: userActions } = useJobActions();
 
   // Find the user action for this job
   const userAction = userActions?.find((a) => a.job_id === id) || null;
+
+  if (authLoading) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <p>Signing in…</p>
+      </div>
+    );
+  }
 
   if (jobLoading) {
     return (

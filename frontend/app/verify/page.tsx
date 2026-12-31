@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type FormEvent, type ChangeEvent } from "react";
+import { useState, useEffect, type FormEvent, type ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/app/lib/hooks";
 
 interface MetricInput {
   value: string;
@@ -58,6 +60,15 @@ export default function VerifyPage() {
   const [results, setResults] = useState<VerifyResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
 
   const handleToolChange = (index: number, value: string) => {
     const newTools = [...formData.tools];
@@ -124,6 +135,7 @@ export default function VerifyPage() {
       const response = await fetch("/api/v1/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
 
@@ -172,6 +184,20 @@ export default function VerifyPage() {
       default: return "badge-yellow";
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
+          <div className="card">
+            <div className="card-body empty-state">
+              <p>Signing in…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page-container">

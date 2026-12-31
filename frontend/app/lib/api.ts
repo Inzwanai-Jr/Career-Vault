@@ -9,6 +9,7 @@ async function fetchApi<T>(
     ['POST', 'PUT', 'PATCH', 'DELETE'].includes(options.method?.toUpperCase() || '');
 
   const res = await fetch(`${API_BASE}${endpoint}`, {
+    credentials: "include",
     headers: {
       ...(hasBody ? { "Content-Type": "application/json" } : {}),
       ...options?.headers,
@@ -355,6 +356,43 @@ export interface VerifyAndGenerateResponse {
   documents: GeneratedDocument[];
 }
 
+// ─── Current user ─────────────────────────────────────────────
+
+export interface UserResponse {
+  id: string;
+  email: string;
+  role: string;
+  email_verified: boolean;
+  created_at: string;
+}
+
+export const authApi = {
+  login: (data: { email: string; password: string }) =>
+    fetchApi<UserResponse>("/api/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  logout: () =>
+    fetchApi<void>("/api/v1/auth/logout", {
+      method: "POST",
+    }),
+
+  register: (data: { email: string; password: string; role?: string }) =>
+    fetchApi<UserResponse>("/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  verifyEmail: (token: string) =>
+    fetchApi<{ email_verified: boolean; message: string }>("/api/v1/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+
+  me: () => fetchApi<UserResponse>("/api/v1/auth/me"),
+};
+
 // API functions
 export const profileApi = {
   get: () =>
@@ -457,6 +495,32 @@ export const exportApi = {
       method: "POST",
       body: JSON.stringify(data),
     }, "blob"),
+};
+
+// ── Recruiter directory ─────────────────────────────────────────
+
+export interface PublicProfileResponse {
+  id: string;
+  user_id: string;
+  full_name: string;
+  headline: string | null;
+  summary: string | null;
+  location: string | null;
+  linkedin_url: string | null;
+  github_url: string | null;
+  portfolio_url: string | null;
+  target_role: string | null;
+  target_industries: string[];
+  target_locations: string[];
+  salary_min: number | null;
+  salary_max: number | null;
+  visibility_opt_in: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const recruiterApi = {
+  directory: () => fetchApi<PublicProfileResponse[]>("/api/v1/recruiters/directory"),
 };
 
 export const jobApi = {

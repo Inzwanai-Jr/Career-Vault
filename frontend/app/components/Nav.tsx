@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuth } from "@/app/lib/hooks";
 
 const navItems = [
   { href: "/", label: "Home" },
@@ -16,11 +17,16 @@ const navItems = [
 
 export default function Nav() {
   const pathname = usePathname();
+  const { data: user } = useAuth();
+
+  const items = user?.role === "recruiter"
+    ? [...navItems, { href: "/recruiters", label: "Recruiters" }]
+    : navItems;
 
   return (
     <nav className="nav" role="navigation" aria-label="Main navigation">
       <ul className="nav-list">
-        {navItems.map((item) => (
+        {items.map((item) => (
           <li key={item.href} className="nav-item">
             <Link
               href={item.href}

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, type FormEvent, type ChangeEvent } from "react";
+import { useAuth, useRegister } from "@/app/lib/hooks";
+import { authApi, type UserResponse } from "@/app/lib/api";
 
 type Tab = "basics" | "education" | "certifications" | "files" | "targeting";
 
@@ -22,6 +24,7 @@ interface UserProfileResponse {
   salary_max: number | null;
   timezone: string;
   locale: string;
+  visibility_opt_in: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -149,15 +152,41 @@ export default function ProfilePage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileKind, setSelectedFileKind] = useState<FileKind>("resume");
 
+  // Onboarding wizard state (used only while the user has no profile)
+  const [wizardStep, setWizardStep] = useState<"basics" | "details" | "review">("basics");
+  const [wizardForm, setWizardForm] = useState({
+    full_name: "",
+    email: "",
+    headline: "",
+    summary: "",
+    target_role: "",
+    target_industries: "",
+    target_locations: "",
+  });
+
+  const { data: user, isLoading: authLoading } = useAuth();
+  const [viewer, setViewer] = useState<UserResponse | null>(user ?? null);
+  const [regForm, setRegForm] = useState({
+    email: "",
+    password: "",
+    role: "job_seeker",
+  });
+  const [verifyToken, setVerifyToken] = useState("");
+  const registerMutation = useRegister();
+
+  useEffect(() => {
+    if (user) setViewer(user);
+  }, [user]);
+
   const fetchAll = async () => {
     setLoading(true);
     setError(null);
     try {
       const [profileRes, eduRes, certRes, filesRes] = await Promise.all([
-        fetch("/api/v1/profile"),
-        fetch("/api/v1/profile/education"),
-        fetch("/api/v1/profile/certifications"),
-        fetch("/api/v1/profile/files"),
+        fetch("/api/v1/profile", { credentials: "include" }),
+        fetch("/api/v1/profile/education", { credentials: "include" }),
+        fetch("/api/v1/profile/certifications", { credentials: "include" }),
+        fetch("/api/v1/profile/files", { credentials: "include" }),
       ]);
 
       if (profileRes.ok) {
@@ -186,11 +215,14 @@ export default function ProfilePage() {
   const [initialized, setInitialized] = useState(false);
 
   useEffect(() => {
-    fetchAll().then(() => setInitialized(true));
-  }, []);
+    if (viewer && viewer.email_verified) {
+      fetchAll().then(() => setInitialized(true));
+    }
+  }, [viewer]);
 
   const handleProfileChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    const { name, value } = e.target;
+    const { name } = e.target;
+    const value = e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value;
     setProfile((prev) => (prev ? { ...prev, [name]: value } : null));
   };
 
@@ -209,6 +241,7 @@ export default function ProfilePage() {
       const response = await fetch("/api/v1/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(updateData),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -222,41 +255,42 @@ export default function ProfilePage() {
     }
   };
 
-  const handleProfileCreate = async (e: FormEvent) => {
+  const handleRegChange = (
+    e: ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
+    const { name, value } = e.target;
+    setRegForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
     setSuccess(null);
     try {
-      const data = {
-        full_name: profile?.full_name || "",
-        headline: profile?.headline || null,
-        summary: profile?.summary || null,
-        email: profile?.email || "",
-        phone: profile?.phone || null,
-        location: profile?.location || null,
-        linkedin_url: profile?.linkedin_url || null,
-        github_url: profile?.github_url || null,
-        portfolio_url: profile?.portfolio_url || null,
-        target_role: profile?.target_role || null,
-        target_industries: profile?.target_industries || [],
-        target_locations: profile?.target_locations || [],
-        salary_min: profile?.salary_min || null,
-        salary_max: profile?.salary_max || null,
-        timezone: profile?.timezone || "UTC",
-        locale: profile?.locale || "en-US",
-      };
-      const response = await fetch("/api/v1/profile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const newProfile = await response.json();
-      setProfile(newProfile);
-      setSuccess("Profile created successfully");
+      const data = await registerMutation.mutateAsync(regForm);
+      setViewer(data);
+      setSuccess("Account created. Please verify your email.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Create failed");
+      setError(err instanceof Error ? err.message : "Registration failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyEmail = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await authApi.verifyEmail(verifyToken);
+      setViewer((prev) =>
+        prev ? { ...prev, email_verified: true } : null
+      );
+      setSuccess("Email verified! You can now complete your profile.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verification failed");
     } finally {
       setLoading(false);
     }
@@ -324,12 +358,14 @@ export default function ProfilePage() {
         response = await fetch(`/api/v1/profile/education/${editingEduId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify(data),
         });
       } else {
         response = await fetch("/api/v1/profile/education", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify(data),
         });
       }
@@ -355,6 +391,7 @@ export default function ProfilePage() {
     try {
       const response = await fetch(`/api/v1/profile/education/${id}`, {
         method: "DELETE",
+        credentials: "include",
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       setEducations((prev) => prev.filter((e) => e.id !== id));
@@ -420,12 +457,14 @@ export default function ProfilePage() {
         response = await fetch(`/api/v1/profile/certifications/${editingCertId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify(data),
         });
       } else {
         response = await fetch("/api/v1/profile/certifications", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "include",
           body: JSON.stringify(data),
         });
       }
@@ -451,6 +490,7 @@ export default function ProfilePage() {
     try {
       const response = await fetch(`/api/v1/profile/certifications/${id}`, {
         method: "DELETE",
+        credentials: "include",
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       setCertifications((prev) => prev.filter((c) => c.id !== id));
@@ -483,6 +523,7 @@ export default function ProfilePage() {
       formData.append("kind", selectedFileKind);
       const response = await fetch("/api/v1/profile/files", {
         method: "POST",
+        credentials: "include",
         body: formData,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -503,6 +544,7 @@ export default function ProfilePage() {
     try {
       const response = await fetch(`/api/v1/profile/files/${id}`, {
         method: "DELETE",
+        credentials: "include",
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       setFiles((prev) => prev.filter((f) => f.id !== id));
@@ -520,6 +562,151 @@ export default function ProfilePage() {
 
   const formatDate = (dateStr: string) => new Date(dateStr).toLocaleDateString();
 
+  if (authLoading) {
+    return (
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
+          <div className="card">
+            <div className="card-body empty-state">
+              <div className="spinner" style={{ width: "2rem", height: "2rem", margin: "0 auto" }} />
+              <p className="mt-4">Signing in…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!viewer) {
+    return (
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "42rem" }}>
+          <header className="page-header text-center">
+            <h1 className="page-title">Create Your Account</h1>
+            <p className="page-subtitle">
+              Join Career Vault to build your profile and apply to jobs.
+            </p>
+          </header>
+
+          <div className="card">
+            <div className="card-body">
+              <form onSubmit={handleRegister} className="space-y-5">
+                <div>
+                  <label htmlFor="email" className="label">Email *</label>
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={regForm.email}
+                    onChange={handleRegChange}
+                    required
+                    className="input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="password" className="label">Password *</label>
+                  <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    placeholder="••••••••"
+                    value={regForm.password}
+                    onChange={handleRegChange}
+                    required
+                    minLength={8}
+                    className="input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="role" className="label">I am a *</label>
+                  <select
+                    id="role"
+                    name="role"
+                    value={regForm.role}
+                    onChange={handleRegChange}
+                    className="input"
+                  >
+                    <option value="job_seeker">Job Seeker</option>
+                    <option value="recruiter">Recruiter</option>
+                  </select>
+                </div>
+
+                {error && (
+                  <div className="alert alert-error">
+                    <strong>Error:</strong> {error}
+                  </div>
+                )}
+                {success && <div className="alert alert-success">{success}</div>}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="btn btn-primary w-full py-3"
+                >
+                  {loading ? "Creating account…" : "Create Account"}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!viewer.email_verified) {
+    return (
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "42rem" }}>
+          <header className="page-header text-center">
+            <h1 className="page-title">Verify Your Email</h1>
+            <p className="page-subtitle">
+              A verification link was sent to your email. Enter the token below.
+            </p>
+          </header>
+
+          <div className="card">
+            <div className="card-body">
+              <form onSubmit={handleVerifyEmail} className="space-y-5">
+                <div>
+                  <label htmlFor="token" className="label">Verification Token *</label>
+                  <input
+                    id="token"
+                    name="token"
+                    type="text"
+                    placeholder="Enter verification token"
+                    value={verifyToken}
+                    onChange={(e) => setVerifyToken(e.target.value)}
+                    required
+                    className="input"
+                  />
+                  <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                    Check your console/terminal for the mock email link.
+                  </p>
+                </div>
+
+                {error && (
+                  <div className="alert alert-error">
+                    <strong>Error:</strong> {error}
+                  </div>
+                )}
+                {success && <div className="alert alert-success">{success}</div>}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="btn btn-primary w-full py-3"
+                >
+                  {loading ? "Verifying…" : "Verify Email"}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!initialized || loading) {
     return (
       <div className="page-container">
@@ -536,124 +723,277 @@ export default function ProfilePage() {
   }
 
   if (!profile) {
+    const isRecruiter = viewer?.role === "recruiter";
+
+    const handleWizardChange = (
+      e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+    ) => {
+      const { name, value } = e.target;
+      setWizardForm((prev) => ({ ...prev, [name]: value }));
+    };
+
+    const handleWizardSubmit = async (e: FormEvent) => {
+      e.preventDefault();
+      setLoading(true);
+      setError(null);
+      setSuccess(null);
+      try {
+        const data = {
+          full_name: wizardForm.full_name,
+          email: wizardForm.email,
+          headline: wizardForm.headline || null,
+          summary: wizardForm.summary || null,
+          target_role: isRecruiter ? null : wizardForm.target_role || null,
+          target_industries: isRecruiter
+            ? []
+            : wizardForm.target_industries.split(",").map((s) => s.trim()).filter(Boolean),
+          target_locations: isRecruiter
+            ? []
+            : wizardForm.target_locations.split(",").map((s) => s.trim()).filter(Boolean),
+          phone: null,
+          location: null,
+          linkedin_url: null,
+          github_url: null,
+          portfolio_url: null,
+          salary_min: null,
+          salary_max: null,
+          timezone: "UTC",
+          locale: "en-US",
+        };
+        const response = await fetch("/api/v1/profile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(data),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const newProfile = await response.json();
+        setProfile(newProfile);
+        setWizardStep("basics");
+        setSuccess("Profile created successfully");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Create failed");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    const nextStep = () => {
+      setWizardStep((prev) =>
+        prev === "basics" ? (isRecruiter ? "review" : "details") : "review"
+      );
+    };
+    const prevStep = () => {
+      setWizardStep((prev) => {
+        if (prev === "review") return isRecruiter ? "basics" : "details";
+        if (prev === "details") return "basics";
+        return prev;
+      });
+    };
+
     return (
       <div className="page-container">
         <div className="page-wrapper" style={{ maxWidth: "42rem" }}>
           <header className="page-header text-center">
             <h1 className="page-title">Create Your Profile</h1>
-            <p className="page-subtitle">Start by adding your basic information</p>
+            <p className="page-subtitle">
+              {wizardStep === "review" ? "Review your information before creating" : "Step 1 of 3 — Your details"}
+            </p>
           </header>
 
           <div className="card">
             <div className="card-body">
-              <form onSubmit={handleProfileCreate} className="space-y-5">
-                <div>
-                  <label htmlFor="full_name" className="label">Full Name *</label>
-                  <input
-                    id="full_name"
-                    name="full_name"
-                    type="text"
-                    placeholder="Your full name"
-                    required
-                    className="input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="headline" className="label">Headline</label>
-                  <input
-                    id="headline"
-                    name="headline"
-                    type="text"
-                    placeholder="Senior Software Engineer | AI Enthusiast"
-                    maxLength={220}
-                    className="input"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="summary" className="label">Professional Summary</label>
-                  <textarea
-                    id="summary"
-                    name="summary"
-                    placeholder="Brief overview of your experience and goals..."
-                    rows={4}
-                    className="input textarea"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="email" className="label">Email *</label>
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    placeholder="you@example.com"
-                    required
-                    className="input"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
+              {wizardStep === "basics" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    nextStep();
+                  }}
+                  className="space-y-5"
+                >
                   <div>
-                    <label htmlFor="phone" className="label">Phone</label>
+                    <label htmlFor="full_name" className="label">Full Name *</label>
                     <input
-                      id="phone"
-                      name="phone"
-                      type="tel"
-                      placeholder="+1 (555) 123-4567"
-                      className="input"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="location" className="label">Location</label>
-                    <input
-                      id="location"
-                      name="location"
+                      id="full_name"
+                      name="full_name"
                       type="text"
-                      placeholder="San Francisco, CA"
-                      className="input"
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="linkedin_url" className="label">LinkedIn</label>
-                    <input
-                      id="linkedin_url"
-                      name="linkedin_url"
-                      type="url"
-                      placeholder="https://linkedin.com/in/yourprofile"
+                      placeholder="Your full name"
+                      required
+                      value={wizardForm.full_name}
+                      onChange={handleWizardChange}
                       className="input"
                     />
                   </div>
                   <div>
-                    <label htmlFor="github_url" className="label">GitHub</label>
+                    <label htmlFor="email" className="label">Email *</label>
                     <input
-                      id="github_url"
-                      name="github_url"
-                      type="url"
-                      placeholder="https://github.com/yourusername"
+                      id="email"
+                      name="email"
+                      type="email"
+                      placeholder="you@example.com"
+                      required
+                      value={wizardForm.email}
+                      onChange={handleWizardChange}
                       className="input"
                     />
                   </div>
-                </div>
-                <div>
-                  <label htmlFor="portfolio_url" className="label">Portfolio / Website</label>
-                  <input
-                    id="portfolio_url"
-                    name="portfolio_url"
-                    type="url"
-                    placeholder="https://yourportfolio.com"
-                    className="input"
-                  />
-                </div>
 
-                {error && (
-                  <div className="alert alert-error"><strong>Error:</strong> {error}</div>
-                )}
-                {success && <div className="alert alert-success">{success}</div>}
+                  {error && (
+                    <div className="alert alert-error"><strong>Error:</strong> {error}</div>
+                  )}
 
-                <button type="submit" disabled={loading} className="btn btn-primary w-full py-3">
-                  {loading ? "Creating..." : "Create Profile"}
-                </button>
-              </form>
+                  <div className="flex gap-3">
+                    <button type="submit" disabled={loading} className="btn btn-primary flex-1 py-3">
+                      {loading ? "Continuing…" : "Continue"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {wizardStep === "details" && !isRecruiter && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    nextStep();
+                  }}
+                  className="space-y-5"
+                >
+                  <div>
+                    <label htmlFor="headline" className="label">Headline</label>
+                    <input
+                      id="headline"
+                      name="headline"
+                      type="text"
+                      placeholder="Senior Software Engineer | AI Enthusiast"
+                      maxLength={220}
+                      value={wizardForm.headline}
+                      onChange={handleWizardChange}
+                      className="input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="summary" className="label">Professional Summary</label>
+                    <textarea
+                      id="summary"
+                      name="summary"
+                      placeholder="Brief overview of your experience and goals..."
+                      rows={4}
+                      value={wizardForm.summary}
+                      onChange={handleWizardChange}
+                      className="input textarea"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="target_role" className="label">Target Role</label>
+                    <input
+                      id="target_role"
+                      name="target_role"
+                      type="text"
+                      placeholder="Senior Software Engineer"
+                      value={wizardForm.target_role}
+                      onChange={handleWizardChange}
+                      className="input"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="target_industries" className="label">Target Industries (comma-separated)</label>
+                      <input
+                        id="target_industries"
+                        name="target_industries"
+                        type="text"
+                        placeholder="Technology, Finance, Healthcare"
+                        value={wizardForm.target_industries}
+                        onChange={handleWizardChange}
+                        className="input"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="target_locations" className="label">Target Locations (comma-separated)</label>
+                      <input
+                        id="target_locations"
+                        name="target_locations"
+                        type="text"
+                        placeholder="San Francisco, New York, Remote"
+                        value={wizardForm.target_locations}
+                        onChange={handleWizardChange}
+                        className="input"
+                      />
+                    </div>
+                  </div>
+
+                  {error && (
+                    <div className="alert alert-error"><strong>Error:</strong> {error}</div>
+                  )}
+
+                  <div className="flex gap-3">
+                    <button type="button" onClick={prevStep} disabled={loading} className="btn btn-secondary flex-1">
+                      Back
+                    </button>
+                    <button type="submit" disabled={loading} className="btn btn-primary flex-1 py-3">
+                      {loading ? "Continuing…" : "Continue"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {wizardStep === "review" && (
+                <form onSubmit={handleWizardSubmit} className="space-y-5">
+                  <div>
+                    <p className="font-medium" style={{ color: "var(--text-primary)" }}>Full Name</p>
+                    <p className="text-sm" style={{ color: "var(--text-muted)" }}>{wizardForm.full_name}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium" style={{ color: "var(--text-primary)" }}>Email</p>
+                    <p className="text-sm" style={{ color: "var(--text-muted)" }}>{wizardForm.email}</p>
+                  </div>
+                  {!isRecruiter && (
+                    <>
+                      <div>
+                        <p className="font-medium" style={{ color: "var(--text-primary)" }}>Headline</p>
+                        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                          {wizardForm.headline || "—"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium" style={{ color: "var(--text-primary)" }}>Target Role</p>
+                        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                          {wizardForm.target_role || "—"}
+                        </p>
+                      </div>
+                    </>
+                  )}
+                  {isRecruiter && (
+                    <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                      Recruiter onboarding is short — confirm your details below.
+                    </p>
+                  )}
+
+                  {error && (
+                    <div className="alert alert-error"><strong>Error:</strong> {error}</div>
+                  )}
+
+                  <div className="flex gap-3">
+                    {!isRecruiter && (
+                      <button
+                        type="button"
+                        onClick={prevStep}
+                        disabled={loading}
+                        className="btn btn-secondary flex-1"
+                      >
+                        Back
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="btn btn-primary flex-1 py-3"
+                    >
+                      {loading ? "Creating…" : "Create Profile"}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </div>
@@ -817,6 +1157,25 @@ export default function ProfilePage() {
                   onChange={handleProfileChange}
                   className="input"
                 />
+              </div>
+
+              <div className="flex items-start gap-3">
+                <input
+                  id="visibility_opt_in"
+                  name="visibility_opt_in"
+                  type="checkbox"
+                  checked={profile.visibility_opt_in === true}
+                  onChange={handleProfileChange}
+                  className="mt-0.5 shrink-0"
+                />
+                <div>
+                  <label htmlFor="visibility_opt_in" className="label text-sm leading-none">
+                    Make my profile visible to recruiters
+                  </label>
+                  <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                    Recruiters can discover and contact you from the recruiter directory.
+                  </p>
+                </div>
               </div>
 
               {error && <div className="alert alert-error"><strong>Error:</strong> {error}</div>}

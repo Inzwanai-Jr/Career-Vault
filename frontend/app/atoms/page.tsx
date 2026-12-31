@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, type FormEvent, type ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/app/lib/hooks";
 
 type Source = "self_reported" | "verified" | "external";
 
@@ -104,6 +106,15 @@ export default function AtomsPage() {
   const [filterSource, setFilterSource] = useState<Source | "all">("all");
   const [filterContext, setFilterContext] = useState<"all" | "experience" | "education" | "project">("all");
 
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
+
   const fetchAtoms = async () => {
     setLoading(true);
     setError(null);
@@ -111,7 +122,9 @@ export default function AtomsPage() {
       const params = new URLSearchParams();
       if (filterSource !== "all") params.append("source", filterSource);
       if (filterContext !== "all") params.append("context_kind", filterContext);
-      const response = await fetch(`/api/v1/atoms?${params.toString()}`);
+      const response = await fetch(`/api/v1/atoms?${params.toString()}`, {
+        credentials: "include",
+      });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data: Atom[] = await response.json();
       setAtoms(data);
@@ -223,6 +236,7 @@ export default function AtomsPage() {
       const response = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
       if (!response.ok) {
@@ -241,7 +255,10 @@ export default function AtomsPage() {
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this achievement? This cannot be undone.")) return;
     try {
-      const response = await fetch(`/api/v1/atoms/${id}`, { method: "DELETE" });
+      const response = await fetch(`/api/v1/atoms/${id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
       if (!response.ok) {
         const err = await response.json().catch(() => ({ detail: `HTTP ${response.status}` }));
         throw new Error(err.detail || `HTTP ${response.status}`);
@@ -277,6 +294,20 @@ export default function AtomsPage() {
       default: return "badge-yellow";
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="page-container">
+        <div className="page-wrapper">
+          <div className="card">
+            <div className="card-body empty-state">
+              <p>Signing in…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="page-container">

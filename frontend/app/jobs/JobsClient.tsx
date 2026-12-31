@@ -1,12 +1,22 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import JobCard from "@/app/components/JobCard";
 import SyncButton from "@/app/components/SyncButton";
-import { useJobs, useJobActions, useJobAction } from "@/app/lib/hooks";
+import { useJobs, useJobActions, useJobAction, useAuth } from "@/app/lib/hooks";
 import type { UserJobActionEnum } from "@/app/lib/api";
 
 export default function JobsClient() {
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
+
   const jobParams = useMemo(() => ({
     limit: 50,
     sort_by: "posted_date" as const,
@@ -26,6 +36,14 @@ export default function JobsClient() {
   const handleJobAction = (jobId: string, action: UserJobActionEnum) => {
     jobActionMutation.mutate({ jobId, action });
   };
+
+  if (authLoading) {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <p>Signing in…</p>
+      </div>
+    );
+  }
 
   if (error) {
     return (

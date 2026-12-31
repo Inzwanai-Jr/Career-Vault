@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { profileApi, atomApi, jobApi, Atom } from "@/app/lib/api";
+import { useAuth } from "@/app/lib/hooks";
 
 interface Profile {
   id: string;
@@ -42,6 +44,15 @@ const [educationCount, setEducationCount] = useState(0);
   const [jobs, setJobs] = useState<JobCard[]>([]);
   const [stats, setStats] = useState<JobStats | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,6 +128,20 @@ const [educationCount, setEducationCount] = useState(0);
     if (n >= 2) return "text-yellow-600";
     return "text-red-600";
   };
+
+  if (authLoading) {
+    return (
+      <div className="page-container">
+        <div className="page-wrapper" style={{ maxWidth: "56rem" }}>
+          <div className="card">
+            <div className="card-body" style={{ padding: "4rem 2rem", textAlign: "center" }}>
+              <p style={{ color: "var(--text-muted)" }}>Signing in…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

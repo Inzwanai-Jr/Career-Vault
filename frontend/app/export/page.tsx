@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/app/lib/hooks";
 
 type ExportFormat = "pdf" | "docx" | "md";
 
@@ -39,12 +41,21 @@ export default function ExportPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const { data: user, isLoading: authLoading } = useAuth();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push("/login");
+    }
+  }, [authLoading, user, router]);
+
   // Load achievements on mount
   const loadAchievements = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/v1/atoms");
+      const res = await fetch("/api/v1/atoms", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch achievements");
       const data = await res.json();
       setAchievements(data);
@@ -74,6 +85,7 @@ export default function ExportPage() {
       const res = await fetch("/api/v1/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify(payload),
       });
 
@@ -131,6 +143,16 @@ export default function ExportPage() {
     if (!metrics.length) return "";
     return metrics.map((m) => `${m.value} ${m.unit} (${m.description})`).join(", ");
   };
+
+  if (authLoading) {
+    return (
+      <div className="page-container">
+        <header className="page-header">
+          <h1 className="page-title">Loading…</h1>
+        </header>
+      </div>
+    );
+  }
 
   return (
     <div className="page-container">

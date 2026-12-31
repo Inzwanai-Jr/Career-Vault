@@ -6,6 +6,8 @@ import {
   atomApi,
   verifyApi,
   exportApi,
+  authApi,
+  recruiterApi,
   type JobCard,
   type UserJobActionEnum,
   type JobSource,
@@ -159,6 +161,45 @@ export function useVerify() {
 export function useExport() {
   return useMutation({
     mutationFn: (data: ExportRequest) => exportApi.export(data),
+  });
+}
+
+// Auth hooks
+export function useAuth() {
+  return useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: () => authApi.me(),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useLogin() {
+  return useMutation({
+    mutationFn: (data: { email: string; password: string }) => authApi.login(data),
+  });
+}
+
+export function useRegister() {
+  return useMutation({
+    mutationFn: (data: { email: string; password: string; role?: string }) =>
+      authApi.register(data),
+  });
+}
+
+export function useLogout() {
+  return useMutation({
+    mutationFn: () => authApi.logout(),
+  });
+}
+
+// Recruiter directory hook
+export function useRecruiters(enabled = true) {
+  return useQuery({
+    queryKey: ["recruiters"],
+    queryFn: () => recruiterApi.directory(),
+    enabled,
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    gcTime: 10 * 60 * 1000, // 10 minutes
   });
 }
 
