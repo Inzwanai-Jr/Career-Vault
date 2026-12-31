@@ -26,9 +26,6 @@ USER_ID_TABLES = [
     "profile_file",
     "user_profile",
     "job_card",
-    "job_match",
-    "user_job_action",
-    "ingestion_run",
     "verification_result",
     "generated_document",
 ]
