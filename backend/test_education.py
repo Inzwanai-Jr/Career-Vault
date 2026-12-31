@@ -6,8 +6,32 @@ from main import app
 client = TestClient(app)
 
 
+def _auth():
+    """Register a user so the session cookie is set on the shared client."""
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={"email": "user@example.com", "password": "Secret1234!"},
+    )
+    assert resp.status_code == 201, resp.text
+    # TestClient drops Secure cookies over HTTP; re-set so it is sent back.
+    session_id = resp.cookies.get("session_id")
+    assert session_id is not None
+    client.cookies.set("session_id", session_id)
+    # Verify email so write endpoints (require verified user) work.
+    mock_session = app.state._mock_session
+    user = next((u for u in mock_session._users.values() if u.email == "user@example.com"), None)
+    assert user is not None
+    token = next(
+        (t for t in mock_session._email_verification_tokens.values() if t.user_id == user.id), None
+    )
+    assert token is not None
+    resp = client.post("/api/v1/auth/verify-email", json={"token": token.token})
+    assert resp.status_code == 200, resp.text
+
+
 def test_create_education_success():
     """Create an education entry after creating a profile."""
+    _auth()
     # First create a profile
     profile_response = client.post(
         "/api/v1/profile",
@@ -50,6 +74,7 @@ def test_create_education_success():
 
 def test_create_education_no_profile():
     """Create education without a profile returns 404."""
+    _auth()
     response = client.post(
         "/api/v1/profile/education",
         json={
@@ -63,6 +88,7 @@ def test_create_education_no_profile():
 
 def test_create_education_minimal_fields():
     """Create education with only required fields."""
+    _auth()
     client.post(
         "/api/v1/profile",
         json={"full_name": "John Smith"},
@@ -85,6 +111,7 @@ def test_create_education_minimal_fields():
 
 def test_create_education_all_fields():
     """Create education with all optional fields populated."""
+    _auth()
     client.post(
         "/api/v1/profile",
         json={"full_name": "Alice Johnson"},

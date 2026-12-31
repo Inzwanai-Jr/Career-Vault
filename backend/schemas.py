@@ -310,6 +310,7 @@ class UserProfileBase(BaseModel):
     salary_max: int | None = Field(default=None, ge=0)
     timezone: str = "UTC"
     locale: str = "en-US"
+    visibility_opt_in: bool = Field(default=False)
 
 
 class UserProfileCreate(UserProfileBase):
@@ -335,12 +336,37 @@ class UserProfileUpdate(BaseModel):
     salary_max: int | None = Field(default=None, ge=0)
     timezone: str | None = None
     locale: str | None = None
+    visibility_opt_in: bool | None = None
 
 
 class UserProfileResponse(UserProfileBase):
     """Profile with server-generated fields."""
 
     id: UUID
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PublicProfileResponse(BaseModel):
+    """Public profile fields visible to recruiters (excludes email/phone)."""
+
+    id: UUID
+    user_id: UUID
+    full_name: str | None = None
+    headline: str | None = None
+    summary: str | None = None
+    location: str | None = None
+    linkedin_url: str | None = None
+    github_url: str | None = None
+    portfolio_url: str | None = None
+    target_role: str | None = None
+    target_industries: list[str] = Field(default_factory=list)
+    target_locations: list[str] = Field(default_factory=list)
+    salary_min: int | None = None
+    salary_max: int | None = None
+    visibility_opt_in: bool = Field(default=False)
     created_at: datetime
     updated_at: datetime
 
@@ -783,3 +809,52 @@ class VerifyAndGenerateResponse(BaseModel):
 
     verification: VerificationResultResponse
     documents: list[GeneratedDocumentResponse]
+
+
+# ── Auth schemas ───────────────────────────────────────────────
+
+
+class UserRegister(BaseModel):
+    """Request to register a new user account."""
+
+    email: str = Field(pattern=r"^[^@]+@[^@]+\.[^@]+$")
+    password: str = Field(min_length=8, max_length=128)
+    role: str = Field(default="job_seeker")
+
+
+class UserLogin(BaseModel):
+    """Request to log in an existing user."""
+
+    email: str = Field(pattern=r"^[^@]+@[^@]+\.[^@]+$")
+    password: str = Field(min_length=1)
+
+
+class EmailVerificationRequest(BaseModel):
+    """Request to verify an email using a one-time verification token."""
+
+    token: str
+
+
+class ResendVerificationRequest(BaseModel):
+    """Request to resend the email verification link."""
+
+    email: str = Field(pattern=r"^[^@]+@[^@]+\.[^@]+$")
+
+
+class UserResponse(BaseModel):
+    """Public user representation returned after auth operations."""
+
+    id: UUID
+    email: str
+    role: str
+    email_verified: bool
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TokenResponse(BaseModel):
+    """Placeholder token response (session-based auth; included for completeness)."""
+
+    access_token: str | None = None
+    token_type: str = "bearer"

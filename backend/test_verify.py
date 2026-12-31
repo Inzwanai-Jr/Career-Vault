@@ -8,8 +8,32 @@ from main import app
 client = TestClient(app)
 
 
+def _auth():
+    """Register a user so the session cookie is set on the shared client."""
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={"email": "user@example.com", "password": "Secret1234!"},
+    )
+    assert resp.status_code == 201, resp.text
+    # TestClient drops Secure cookies over HTTP; re-set so it is sent back.
+    session_id = resp.cookies.get("session_id")
+    assert session_id is not None
+    client.cookies.set("session_id", session_id)
+    # Verify email so write endpoints (require verified user) work.
+    mock_session = app.state._mock_session
+    user = next((u for u in mock_session._users.values() if u.email == "user@example.com"), None)
+    assert user is not None
+    token = next(
+        (t for t in mock_session._email_verification_tokens.values() if t.user_id == user.id), None
+    )
+    assert token is not None
+    resp = client.post("/api/v1/auth/verify-email", json={"token": token.token})
+    assert resp.status_code == 200, resp.text
+
+
 def test_verify_empty_database():
     """Verify returns empty matches when no atoms exist."""
+    _auth()
     response = client.post(
         "/api/v1/verify",
         json={
@@ -28,6 +52,7 @@ def test_verify_empty_database():
 
 def test_verify_with_atom():
     """Verify returns matches when similar atom exists."""
+    _auth()
     # First create an atom
     create_response = client.post(
         "/api/v1/atoms",
@@ -67,6 +92,7 @@ def test_verify_with_atom():
 
 def test_verify_top_k():
     """Verify respects top_k parameter."""
+    _auth()
     # Create multiple atoms
     for i in range(3):
         client.post(
@@ -104,6 +130,7 @@ def test_verify_top_k():
 
 def test_verify_invalid_top_k():
     """Verify rejects invalid top_k values."""
+    _auth()
     response = client.post(
         "/api/v1/verify",
         json={

@@ -128,14 +128,17 @@ async def verify_bullet(
     bullet_detail: str | None,
     session: SessionDep,
     top_k: int = 5,
+    user_id: str | None = None,
 ) -> list[VerifierResult]:
     """
     Verify a generated bullet against all stored atoms.
 
     Returns top-k matches sorted by hybrid score (descending).
     """
-    # Fetch all atoms
+    # Fetch all atoms (filtered by user for multi-tenant isolation)
     stmt = select(AtomTable)
+    if user_id is not None:
+        stmt = stmt.where(AtomTable.user_id == user_id)
     result = await session.execute(stmt)
     atoms = result.scalars().all()
 
@@ -198,6 +201,7 @@ async def store_atom_embedding(
     action: str,
     detail: str | None,
     session: SessionDep,
+    user_id: str | None = None,
 ) -> None:
     """
     Generate and store embedding for an atom.
@@ -229,10 +233,12 @@ async def store_atom_embedding(
         existing.embedding = embedding_str
         existing.model_version = "text-embedding-3-small"
         existing.content_hash = content_hash
+        existing.user_id = user_id
         session.add(existing)
     else:
         new_embedding = AtomEmbeddingTable(
             atom_id=atom_id,
+            user_id=user_id,
             embedding=embedding_str,
             model_version="text-embedding-3-small",
             content_hash=content_hash,

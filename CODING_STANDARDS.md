@@ -96,3 +96,47 @@ class UserProfile(SQLModel, table=True):
 - Mock `AsyncSession` in `conftest.py` must be updated when adding new models
 - Use `pytest-asyncio` for async tests
 - Run full test suite: `pytest -v`
+
+---
+
+## Role-Based Access Control
+
+Chain FastAPI dependencies for authorization instead of duplicating role checks in each endpoint:
+
+```python
+async def require_recruiter(
+    current_user: UserTable = Depends(require_verified_user),
+) -> UserTable:
+    if current_user.role != "recruiter":
+        raise HTTPException(status_code=403, detail="Recruiter access required")
+    return current_user
+```
+
+- `require_verified_user` depends on `get_current_user` (session cookie auth)
+- `require_recruiter` depends on `require_verified_user` (adds role check)
+- Always raise `HTTPException(status_code=403)` for authorization failures (never 404)
+
+## Public vs Private Response Schemas
+
+Use separate schemas for different audiences to avoid leaking private data:
+
+```python
+class PublicProfileResponse(BaseModel):
+    # Safe for recruiter directory — excludes email/phone
+    id: UUID
+    user_id: UUID
+    full_name: str | None = None
+    headline: str | None = None
+    ...
+
+
+class UserProfileResponse(UserProfileBase):
+    # Owner-only — includes email/phone
+    id: UUID
+    created_at: datetime
+    updated_at: datetime
+```
+
+- Use `PublicProfileResponse` for endpoints accessible by other users (e.g., recruiter directory)
+- Use `UserProfileResponse` for owner-only endpoints (e.g., `GET/PATCH /api/v1/profile`)
+- Never expose `email` or `phone` in public-facing schemas

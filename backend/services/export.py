@@ -246,13 +246,17 @@ async def export_achievements(
     title: str = "Career Achievements",
     author: str = "Career Vault User",
     role_target: str = "Software Engineer",
+    user_id: str | None = None,
 ) -> Path:
     """Fetch achievements and render to specified format."""
-    # Fetch atoms
+    # Fetch atoms (filtered by user for multi-tenant isolation)
     if atom_ids:
         stmt = select(AtomTable).where(AtomTable.id.in_(atom_ids))
     else:
         stmt = select(AtomTable).order_by(AtomTable.created_at.desc())
+
+    if user_id is not None:
+        stmt = stmt.where(AtomTable.user_id == user_id)
 
     result = await session.execute(stmt)
     atoms = result.scalars().all()

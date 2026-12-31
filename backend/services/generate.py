@@ -26,6 +26,7 @@ async def retrieve_relevant_atoms(
     job_description: str,
     session,
     top_k: int = 10,
+    user_id: str | None = None,
 ) -> list[Atom]:
     """
     Retrieve atoms most relevant to the job description using pgvector similarity search.
@@ -34,6 +35,7 @@ async def retrieve_relevant_atoms(
         job_description: The job description text
         session: Database session
         top_k: Number of atoms to retrieve
+        user_id: Optional user id for multi-tenant isolation
 
     Returns:
         List of Atom objects sorted by relevance
@@ -47,22 +49,29 @@ async def retrieve_relevant_atoms(
     # Query pgvector for similar atoms
     from sqlalchemy import text
 
+    user_filter = "AND a.user_id = :user_id" if user_id is not None else ""
+
     sql = text(f"""
         SELECT a.id, a.context_kind, a.context_json, a.action, a.tools, a.metrics,
                a.detail, a.source, a.created_at, a.updated_at,
                1 - (ae.embedding::vector({EMBEDDING_DIMENSIONS}) <=> CAST(:embedding AS vector({EMBEDDING_DIMENSIONS}))) as similarity
         FROM atoms a
         JOIN atom_embeddings ae ON ae.atom_id = a.id
+        WHERE 1=1 {user_filter}
         ORDER BY ae.embedding::vector({EMBEDDING_DIMENSIONS}) <=> CAST(:embedding AS vector({EMBEDDING_DIMENSIONS}))
         LIMIT :top_k
     """)
 
+    params: dict = {
+        "embedding": embedding_str,
+        "top_k": top_k,
+    }
+    if user_id is not None:
+        params["user_id"] = user_id
+
     result = await session.execute(
         sql,
-        {
-            "embedding": embedding_str,
-            "top_k": top_k,
-        },
+        params,
     )
 
     rows = result.fetchall()
@@ -91,6 +100,7 @@ async def retrieve_relevant_atoms(
 async def generate_bullets(
     request: BulletRequest,
     session,
+    user_id: str | None = None,
 ) -> GenerateResponse:
     """
     Generate tailored resume bullets for a job description using RAG.
@@ -98,6 +108,7 @@ async def generate_bullets(
     Args:
         request: BulletRequest with job description and parameters
         session: Database session
+        user_id: Optional user id for multi-tenant isolation
 
     Returns:
         GenerateResponse with generated bullets
@@ -107,6 +118,7 @@ async def generate_bullets(
         job_description=request.job_description,
         session=session,
         top_k=request.top_k_atoms,
+        user_id=user_id,
     )
 
     if not atoms:

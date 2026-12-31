@@ -7,6 +7,7 @@ import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -60,6 +61,7 @@ class JobIngestionService:
         queries: list[str] | None = None,
         sources: list[JobSource] | None = None,
         limit_per_source: int = 50,
+        user_id: UUID | None = None,
     ) -> IngestionRun:
         """Run a single ingestion cycle."""
         if queries is None:
@@ -80,6 +82,7 @@ class JobIngestionService:
 
         run = IngestionRun(
             source="multi",
+            user_id=user_id,
             started_at=datetime.now(UTC).replace(tzinfo=None),
             jobs_fetched=0,
             jobs_inserted=0,
@@ -210,17 +213,20 @@ async def run_manual_ingestion(
     queries: list[str] | None = None,
     sources: list[JobSource] | None = None,
     limit_per_source: int = 50,
+    user_id: UUID | None = None,
 ) -> IngestionRun:
     """Run a manual ingestion (for API trigger)."""
     service = JobIngestionService(session_factory)
-    return await service.run_ingestion(queries, sources, limit_per_source)
+    return await service.run_ingestion(queries, sources, limit_per_source, user_id)
 
 
-async def get_ingestion_stats(session_factory) -> dict[str, Any]:
+async def get_ingestion_stats(session_factory, user_id: UUID | None = None) -> dict[str, Any]:
     """Get ingestion statistics."""
     async with session_factory() as session:
         # Latest run
         stmt = select(IngestionRun).order_by(IngestionRun.started_at.desc()).limit(1)
+        if user_id is not None:
+            stmt = stmt.where(IngestionRun.user_id == user_id)
         result = await session.execute(stmt)
         latest = result.scalar_one_or_none()
 
@@ -230,6 +236,8 @@ async def get_ingestion_stats(session_factory) -> dict[str, Any]:
             .where(JobCard.is_active)
             .group_by(JobCard.source)
         )
+        if user_id is not None:
+            stmt = stmt.where(JobCard.user_id == user_id)
         result = await session.execute(stmt)
         by_source = {row[0]: row[1] for row in result.all()}
 
@@ -239,6 +247,8 @@ async def get_ingestion_stats(session_factory) -> dict[str, Any]:
             .where(JobCard.is_active)
             .group_by(JobCard.is_remote)
         )
+        if user_id is not None:
+            stmt = stmt.where(JobCard.user_id == user_id)
         result = await session.execute(stmt)
         by_remote = {str(row[0]): row[1] for row in result.all()}
 
@@ -248,11 +258,15 @@ async def get_ingestion_stats(session_factory) -> dict[str, Any]:
             .where(JobCard.is_active)
             .group_by(JobCard.experience_level)
         )
+        if user_id is not None:
+            stmt = stmt.where(JobCard.user_id == user_id)
         result = await session.execute(stmt)
         by_experience = {row[0] or "unknown": row[1] for row in result.all()}
 
         # Total active jobs
         stmt = select(func.count(JobCard.id)).where(JobCard.is_active)
+        if user_id is not None:
+            stmt = stmt.where(JobCard.user_id == user_id)
         result = await session.execute(stmt)
         total_active = result.scalar_one()
 

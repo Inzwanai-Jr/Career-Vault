@@ -1,24 +1,45 @@
 import json
-from datetime import date, datetime
+import secrets
+import time
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
 
+from config import settings
 from database import SessionDep, init_db
-from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
+from fastapi import (
+    Cookie,
+    Depends,
+    FastAPI,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from models import (
+    AnalyticsEventTable,
     AtomTable,
     Certification,
     Education,
+    EmailVerificationToken,
     GeneratedDocument,
+    GuestSessionTable,
     JobCard,
     JobMatch,
     ProfileFile,
+    SessionTable,
     UserJobActionTable,
     UserProfile,
+    UserTable,
     VerificationResult,
 )
+from passlib.context import CryptContext
+from pydantic import BaseModel
 from schemas import (
     AtomCreate,
     AtomResponse,
@@ -34,6 +55,7 @@ from schemas import (
     EducationCreate,
     EducationResponse,
     EducationUpdate,
+    EmailVerificationRequest,
     ExportRequest,
     FileKind,
     GeneratedDocumentResponse,
@@ -52,13 +74,19 @@ from schemas import (
     MatchResponse,
     ParsedAtom,
     ProfileFileResponse,
+    PublicProfileResponse,
+    ResendVerificationRequest,
     Source,
+    # Phase 1 schemas
     UserJobActionEnum,
     UserJobActionResponse,
+    UserLogin,
     # Phase 1 schemas
     UserProfileCreate,
     UserProfileResponse,
     UserProfileUpdate,
+    UserRegister,
+    UserResponse,
     VerifiedAtom,
     VerifyAndGenerateRequest,
     VerifyAndGenerateResponse,
@@ -72,7 +100,7 @@ from services.ingestion import JobIngestionService, get_ingestion_stats, run_man
 from services.llm import COVER_LETTER_PROMPT, RESUME_PROMPT, get_llm_client
 from services.parse import parse_text_to_atoms
 from services.verifier import store_atom_embedding, verify_bullet
-from sqlmodel import func, select
+from sqlmodel import func, select, update
 
 app = FastAPI(title="Career Vault API")
 
@@ -86,8 +114,218 @@ app.add_middleware(
 )
 
 
+# Guest-session cookie: when get_current_user creates a guest session for an
+# unauthenticated request it stores the guest id on request.state and raises
+# HTTPException(401). Starlette rebuilds the error response, so the cookie set
+# on the dependency's response object is lost. We re-set it here via the
+# exception handler so clients receive the guest_session_id cookie.
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    guest_id = getattr(request.state, "guest_session_id", None)
+    response = JSONResponse(
+        content={"detail": exc.detail},
+        status_code=exc.status_code,
+    )
+    if guest_id:
+        _set_guest_cookie(response, guest_id)
+    return response
+
+
 # Global ingestion service instance
 _ingestion_service: JobIngestionService | None = None
+
+# ── Auth infrastructure ────────────────────────────────────────
+
+pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
+
+# In-memory rate-limit attempts per IP per endpoint: { "endpoint:ip": [timestamps] }
+_rate_limit_attempts: dict[str, list[float]] = {}
+
+
+def _client_ip(request: Request) -> str:
+    """Extract real client IP from X-Forwarded-For when behind trusted proxies."""
+    if settings.trusted_proxy_hops > 0:
+        xff = request.headers.get("x-forwarded-for", "")
+        hops = [h.strip() for h in xff.split(",") if h.strip()]
+        if len(hops) > settings.trusted_proxy_hops:
+            return hops[-settings.trusted_proxy_hops - 1]
+    return request.client.host if request.client else "unknown"
+
+
+def _check_rate_limit(
+    request: Request, endpoint: str, limit: int = 5, window: float = 60.0
+) -> None:
+    """Allow at most `limit` requests per `window` seconds per IP+endpoint."""
+    ip = _client_ip(request)
+    now = time.time()
+    key = f"{endpoint}:{ip}"
+    timestamps = [t for t in _rate_limit_attempts.get(key, []) if now - t < window]
+    if len(timestamps) >= limit:
+        raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
+    timestamps.append(now)
+    _rate_limit_attempts[key] = timestamps
+
+
+def _set_session_cookie(response: Response, session_id: str) -> None:
+    response.set_cookie(
+        key="session_id",
+        value=session_id,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(key="session_id", path="/", httponly=True, samesite="lax")
+
+
+def _set_guest_cookie(response: Response, session_id: str) -> None:
+    response.set_cookie(
+        key="guest_session_id",
+        value=session_id,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        path="/",
+        max_age=86400,
+    )
+
+
+async def get_current_user(
+    session: SessionDep,
+    session_id: str | None = Cookie(default=None),
+) -> UserTable:
+    """FastAPI dependency: authenticate the request via the HttpOnly session cookie."""
+    if session_id is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    session_row = await session.get(SessionTable, session_id)
+    if session_row is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    now = datetime.now(UTC).replace(tzinfo=None)
+    if session_row.expires_at <= now:
+        raise HTTPException(status_code=401, detail="Session expired")
+    user = await session.get(UserTable, session_row.user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+
+async def require_verified_user(
+    current_user: UserTable = Depends(get_current_user),
+) -> UserTable:
+    """FastAPI dependency: require an authenticated, email-verified user."""
+    if not current_user.email_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Email not verified. Verify your email before performing this action.",
+        )
+    return current_user
+
+
+async def require_recruiter(
+    current_user: UserTable = Depends(require_verified_user),
+) -> UserTable:
+    """FastAPI dependency: require an authenticated, verified recruiter."""
+    if current_user.role != "recruiter":
+        raise HTTPException(status_code=403, detail="Recruiter access required")
+    return current_user
+
+
+async def get_actor_or_create(
+    request: Request,
+    response: Response,
+    session: SessionDep,
+) -> tuple[UUID | None, UUID | None]:
+    """Resolve authenticated user or create/reuse a guest session.
+
+    Returns (user_id, guest_session_id) — exactly one is non-None.
+    Runs before require_tailor_rate_limit in endpoints that need rate limiting.
+    """
+    # Try to resolve an authenticated user from the session cookie
+    session_id = request.cookies.get("session_id")
+    if session_id:
+        session_row = await session.get(SessionTable, session_id)
+        if session_row is not None:
+            now = datetime.now(UTC).replace(tzinfo=None)
+            if session_row.expires_at > now:
+                user = await session.get(UserTable, session_row.user_id)
+                if user is not None:
+                    return (user.id, None)
+
+    # No valid user session — check for a guest session cookie
+    guest_cookie = request.cookies.get("guest_session_id")
+    if guest_cookie:
+        try:
+            guest_id = UUID(guest_cookie)
+        except ValueError:
+            guest_id = None
+        if guest_id is not None:
+            guest_row = await session.get(GuestSessionTable, guest_id)
+            if guest_row is not None:
+                now = datetime.now(UTC).replace(tzinfo=None)
+                if guest_row.expires_at > now:
+                    return (None, guest_id)
+
+    # No valid actor — create a new guest session
+    guest_row = GuestSessionTable(
+        ip_address=_client_ip(request),
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=24),
+    )
+    session.add(guest_row)
+    await session.flush()
+    await session.refresh(guest_row)
+    _set_guest_cookie(response, str(guest_row.id))
+    await emit_analytics(session, "guest_session_created", guest_session_id=guest_row.id)
+    return (None, guest_row.id)
+
+
+async def get_actor_existing(
+    request: Request,
+    session: SessionDep,
+) -> UserTable | GuestSessionTable | None:
+    """Resolve authenticated user or existing guest session without creating.
+
+    Returns the matched UserTable or GuestSessionTable, or None when no actor
+    exists. Read-only: never creates a guest session.
+    """
+    session_id = request.cookies.get("session_id")
+    if session_id:
+        session_row = await session.get(SessionTable, session_id)
+        if session_row is not None:
+            now = datetime.now(UTC).replace(tzinfo=None)
+            if session_row.expires_at > now:
+                user = await session.get(UserTable, session_row.user_id)
+                if user is not None:
+                    return user
+
+    guest_cookie = request.cookies.get("guest_session_id")
+    if guest_cookie:
+        try:
+            guest_id = UUID(guest_cookie)
+        except ValueError:
+            guest_id = None
+        if guest_id is not None:
+            guest_row = await session.get(GuestSessionTable, guest_id)
+            if guest_row is not None:
+                now = datetime.now(UTC).replace(tzinfo=None)
+                if guest_row.expires_at > now:
+                    return guest_row
+
+    return None
+
+
+async def require_tailor_rate_limit(
+    request: Request,
+) -> None:
+    """IP-based rate limiting for the tailor endpoint (5/min per IP).
+
+    Must be ordered before get_actor_or_create so a 429 prevents guest
+    session creation. The per-guest cap (max 1 tailor run) is enforced
+    via atomic UPDATE in the POST /tailor body.
+    """
+    _check_rate_limit(request, "tailor")
 
 
 @app.on_event("startup")
@@ -114,12 +352,328 @@ def health_check():
     return {"status": "ok"}
 
 
+# ── Auth ───────────────────────────────────────────────────────
+
+
+@app.post("/api/v1/auth/register", response_model=UserResponse, status_code=201)
+async def register(
+    user_in: UserRegister,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+):
+    _check_rate_limit(request, "register")
+    existing = (
+        await session.execute(select(UserTable).where(UserTable.email == user_in.email))
+    ).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=409, detail="Email already registered")
+    user = UserTable(
+        email=user_in.email,
+        password_hash=pwd_context.hash(user_in.password),
+        role=user_in.role,
+    )
+    session.add(user)
+    await session.flush()
+    await session.refresh(user)
+
+    # Create email verification token and mock-send the verification link
+    token = EmailVerificationToken(
+        user_id=user.id,
+        token=secrets.token_urlsafe(32),
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=24),
+    )
+    session.add(token)
+    await session.flush()
+    # Mock email delivery: log the verification link for dev/testing
+    print(
+        f"[EMAIL] Verify email for {user.id}: "
+        f"http://localhost:8000/api/v1/auth/verify-email?token={token.token}"
+    )
+
+    session_row = SessionTable(
+        user_id=user.id,
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(days=7),
+    )
+    session.add(session_row)
+    await session.flush()
+    await session.refresh(session_row)
+
+    _set_session_cookie(response, str(session_row.id))
+
+    # Merge guest-owned data into the new account if a guest session cookie exists
+    guest_cookie = request.cookies.get("guest_session_id")
+    if guest_cookie:
+        try:
+            guest_id = UUID(guest_cookie)
+        except ValueError:
+            guest_id = None
+        if guest_id is not None:
+            guest_row = await session.get(GuestSessionTable, guest_id)
+            if guest_row is not None:
+                await session.execute(
+                    update(AtomTable)
+                    .where(AtomTable.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(Education)
+                    .where(Education.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(Certification)
+                    .where(Certification.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(ProfileFile)
+                    .where(ProfileFile.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(GeneratedDocument)
+                    .where(GeneratedDocument.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                # Reassign analytics before deleting the guest row (ondelete=SET NULL)
+                await session.execute(
+                    update(AnalyticsEventTable)
+                    .where(AnalyticsEventTable.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.delete(guest_row)
+                response.delete_cookie(
+                    key="guest_session_id", path="/", httponly=True, samesite="lax"
+                )
+                user.was_guest = True
+                session.add(
+                    AnalyticsEventTable(
+                        event="register_completed",
+                        user_id=user.id,
+                        metadata_json={
+                            "converted_from_guest": True,
+                            "guest_session_id": str(guest_id),
+                        },
+                    )
+                )
+                await session.flush()
+
+    return user
+
+
+@app.post("/api/v1/auth/login", response_model=UserResponse)
+async def login(
+    user_in: UserLogin,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+):
+    _check_rate_limit(request, "login")
+    user = (
+        await session.execute(select(UserTable).where(UserTable.email == user_in.email))
+    ).scalar_one_or_none()
+    if not user or not pwd_context.verify(user_in.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    session_row = SessionTable(
+        user_id=user.id,
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(days=7),
+    )
+    session.add(session_row)
+    await session.flush()
+    await session.refresh(session_row)
+
+    _set_session_cookie(response, str(session_row.id))
+
+    # Merge guest-owned data into the account on login (no was_guest flag)
+    guest_cookie = request.cookies.get("guest_session_id")
+    if guest_cookie:
+        try:
+            guest_id = UUID(guest_cookie)
+        except ValueError:
+            guest_id = None
+        if guest_id is not None:
+            guest_row = await session.get(GuestSessionTable, guest_id)
+            if guest_row is not None:
+                await session.execute(
+                    update(AtomTable)
+                    .where(AtomTable.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(Education)
+                    .where(Education.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(Certification)
+                    .where(Certification.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(ProfileFile)
+                    .where(ProfileFile.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(GeneratedDocument)
+                    .where(GeneratedDocument.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.execute(
+                    update(AnalyticsEventTable)
+                    .where(AnalyticsEventTable.guest_session_id == guest_id)
+                    .values(user_id=user.id)
+                )
+                await session.delete(guest_row)
+                response.delete_cookie(
+                    key="guest_session_id", path="/", httponly=True, samesite="lax"
+                )
+                await session.flush()
+
+    return user
+
+
+@app.post("/api/v1/auth/logout", status_code=204)
+async def logout(
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
+):
+    session_id = request.cookies.get("session_id")
+    if session_id:
+        session_row = await session.get(SessionTable, session_id)
+        if session_row is not None:
+            await session.delete(session_row)
+    _clear_session_cookie(response)
+
+
+@app.get("/api/v1/auth/me", response_model=UserResponse)
+async def auth_me(current_user: UserTable = Depends(get_current_user)):
+    return current_user
+
+
+@app.get("/api/v1/auth/guest-status")
+async def guest_status(
+    request: Request,
+    session: SessionDep,
+):
+    """Return the current actor type without creating sessions.
+
+    Returns "anonymous" for unauthenticated requests with no cookies,
+    never creates a guest session, and never exposes guest_session_id
+    in the response body (it is HttpOnly cookie-only).
+    """
+    now = datetime.now(UTC).replace(tzinfo=None)
+
+    # Check for authenticated user session
+    session_id = request.cookies.get("session_id")
+    if session_id:
+        session_row = await session.get(SessionTable, session_id)
+        if session_row is not None and session_row.expires_at > now:
+            user = await session.get(UserTable, session_row.user_id)
+            if user is not None:
+                return {
+                    "actor": "user",
+                    "email_verified": user.email_verified,
+                    "tailor_runs_remaining": None,
+                }
+
+    # Check for guest session (read-only, never creates)
+    guest_cookie = request.cookies.get("guest_session_id")
+    if guest_cookie:
+        try:
+            guest_id = UUID(guest_cookie)
+        except ValueError:
+            guest_id = None
+        if guest_id is not None:
+            guest_row = await session.get(GuestSessionTable, guest_id)
+            if guest_row is not None and guest_row.expires_at > now:
+                remaining = max(0, 1 - guest_row.tailor_runs_count)
+                return {
+                    "actor": "guest",
+                    "email_verified": None,
+                    "tailor_runs_remaining": remaining,
+                }
+
+    return {
+        "actor": "anonymous",
+        "email_verified": None,
+        "tailor_runs_remaining": None,
+    }
+
+
+@app.post("/api/v1/auth/verify-email")
+async def verify_email(
+    request: EmailVerificationRequest,
+    session: SessionDep,
+):
+    """Verify a user's email using a one-time verification token."""
+    result = await session.execute(
+        select(EmailVerificationToken).where(EmailVerificationToken.token == request.token)
+    )
+    token_row = result.scalar_one_or_none()
+    if token_row is None:
+        raise HTTPException(status_code=404, detail="Invalid verification token")
+    if token_row.used_at is not None:
+        raise HTTPException(status_code=400, detail="Verification token already used")
+    now = datetime.now(UTC).replace(tzinfo=None)
+    if token_row.expires_at <= now:
+        raise HTTPException(status_code=400, detail="Verification token expired")
+
+    user = await session.get(UserTable, token_row.user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.email_verified = True
+    await emit_analytics(session, "email_verified", user_id=user.id)
+    token_row.used_at = now
+    session.add(user)
+    session.add(token_row)
+    await session.flush()
+    return {"email_verified": True, "message": "Email verified successfully"}
+
+
+@app.post("/api/v1/auth/resend-verification", status_code=204)
+async def resend_verification(
+    request: ResendVerificationRequest,
+    request_obj: Request,
+    session: SessionDep,
+):
+    """Resend the email verification link for an existing unverified user."""
+    _check_rate_limit(request_obj, "resend-verification")
+    user = (
+        await session.execute(select(UserTable).where(UserTable.email == request.email))
+    ).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.email_verified:
+        raise HTTPException(status_code=400, detail="Email already verified")
+    token = EmailVerificationToken(
+        user_id=user.id,
+        token=secrets.token_urlsafe(32),
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=24),
+    )
+    session.add(token)
+    await session.flush()
+    print(
+        f"[EMAIL] Resend verify email for {user.id}: "
+        f"http://localhost:8000/api/v1/auth/verify-email?token={token.token}"
+    )
+
+
 # ── Atom CRUD ───────────────────────────────────────────────────
 
 
 @app.post("/api/v1/atoms", response_model=AtomResponse, status_code=201)
-async def create_atom(atom_in: AtomCreate, session: SessionDep):
-    atom = AtomTable.from_schema(atom_in)
+async def create_atom(
+    atom_in: AtomCreate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
+    atom = AtomTable.from_schema(atom_in, user_id=current_user.id)
     session.add(atom)
     await session.flush()
     await session.refresh(atom)
@@ -130,14 +684,17 @@ async def create_atom(atom_in: AtomCreate, session: SessionDep):
         action=atom.action,
         detail=atom.detail,
         session=session,
+        user_id=current_user.id,
     )
     return atom.to_schema()
 
 
 @app.get("/api/v1/atoms/{atom_id}", response_model=AtomResponse)
-async def get_atom(atom_id: UUID, session: SessionDep):
+async def get_atom(
+    atom_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     atom = await session.get(AtomTable, atom_id)
-    if not atom:
+    if not atom or atom.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Atom not found")
     return atom.to_schema()
 
@@ -145,10 +702,11 @@ async def get_atom(atom_id: UUID, session: SessionDep):
 @app.get("/api/v1/atoms", response_model=list[AtomResponse])
 async def list_atoms(
     session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
     source: Source | None = None,
     context_kind: str | None = None,
 ):
-    stmt = select(AtomTable)
+    stmt = select(AtomTable).where(AtomTable.user_id == current_user.id)
     if source:
         stmt = stmt.where(AtomTable.source == source.value)
     if context_kind:
@@ -159,9 +717,14 @@ async def list_atoms(
 
 
 @app.patch("/api/v1/atoms/{atom_id}", response_model=AtomResponse)
-async def update_atom(atom_id: UUID, atom_in: AtomUpdate, session: SessionDep):
+async def update_atom(
+    atom_id: UUID,
+    atom_in: AtomUpdate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     atom = await session.get(AtomTable, atom_id)
-    if not atom:
+    if not atom or atom.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Atom not found")
 
     update_data = atom_in.model_dump(exclude_unset=True)
@@ -195,15 +758,18 @@ async def update_atom(atom_id: UUID, atom_in: AtomUpdate, session: SessionDep):
             action=atom.action,
             detail=atom.detail,
             session=session,
+            user_id=current_user.id,
         )
 
     return atom.to_schema()
 
 
 @app.delete("/api/v1/atoms/{atom_id}", status_code=204)
-async def delete_atom(atom_id: UUID, session: SessionDep):
+async def delete_atom(
+    atom_id: UUID, session: SessionDep, current_user: UserTable = Depends(require_verified_user)
+):
     atom = await session.get(AtomTable, atom_id)
-    if not atom:
+    if not atom or atom.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Atom not found")
     await session.delete(atom)
 
@@ -215,6 +781,7 @@ async def delete_atom(atom_id: UUID, session: SessionDep):
 async def verify_bullet_endpoint(
     request: VerifyRequest,
     session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
 ):
     """
     Verify a generated career bullet against stored atoms.
@@ -233,6 +800,7 @@ async def verify_bullet_endpoint(
         bullet_detail=request.detail,
         session=session,
         top_k=request.top_k,
+        user_id=current_user.id,
     )
 
     # Convert to response schema
@@ -343,6 +911,7 @@ async def import_preview(
 async def import_bulk_create(
     request: BulkCreateRequest,
     session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
 ):
     """
     Create multiple atoms at once (after user reviews preview).
@@ -354,7 +923,7 @@ async def import_bulk_create(
 
     for atom_in in request.atoms:
         try:
-            atom = AtomTable.from_schema(atom_in)
+            atom = AtomTable.from_schema(atom_in, user_id=current_user.id)
             session.add(atom)
             await session.flush()
             await session.refresh(atom)
@@ -365,6 +934,7 @@ async def import_bulk_create(
                 action=atom.action,
                 detail=atom.detail,
                 session=session,
+                user_id=current_user.id,
             )
 
             created_atoms.append(atom.to_schema())
@@ -388,6 +958,7 @@ async def import_bulk_create(
 async def generate_bullets_endpoint(
     request: BulletRequest,
     session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
 ):
     """
     Generate tailored resume bullets for a job description using RAG.
@@ -395,7 +966,7 @@ async def generate_bullets_endpoint(
     Retrieves relevant atoms via pgvector similarity search,
     then uses LLM to generate bullets citing those atoms.
     """
-    return await generate_bullets(request, session)
+    return await generate_bullets(request, session, user_id=current_user.id)
 
 
 # ── Export ──────────────────────────────────────────────────────────
@@ -405,6 +976,7 @@ async def generate_bullets_endpoint(
 async def export_achievements_endpoint(
     request: ExportRequest,
     session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
 ):
     """
     Export achievements to PDF, DOCX, or Markdown via Pandoc.
@@ -420,7 +992,11 @@ async def export_achievements_endpoint(
         title=request.title,
         author=request.author,
         role_target=request.role_target,
+        user_id=current_user.id,
     )
+
+    # Emit export_completed analytics event after successful export
+    await emit_analytics(session, "export_completed", user_id=current_user.id)
 
     media_types = {
         "pdf": "application/pdf",
@@ -440,14 +1016,20 @@ async def export_achievements_endpoint(
 
 # Profile (single-user, single row)
 @app.post("/api/v1/profile", response_model=UserProfileResponse, status_code=201)
-async def create_profile(profile_in: UserProfileCreate, session: SessionDep):
+async def create_profile(
+    profile_in: UserProfileCreate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Create user profile (only one expected)."""
     # Check if profile already exists
-    existing = await session.execute(select(UserProfile).limit(1))
+    existing = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Profile already exists. Use PATCH to update.")
 
-    profile = UserProfile(**profile_in.model_dump())
+    profile = UserProfile(**profile_in.model_dump(), user_id=current_user.id)
     session.add(profile)
     await session.flush()
     await session.refresh(profile)
@@ -455,9 +1037,11 @@ async def create_profile(profile_in: UserProfileCreate, session: SessionDep):
 
 
 @app.get("/api/v1/profile", response_model=UserProfileResponse | None)
-async def get_profile(session: SessionDep):
+async def get_profile(session: SessionDep, current_user: UserTable = Depends(get_current_user)):
     """Get user profile (single row)."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         return None
@@ -465,9 +1049,15 @@ async def get_profile(session: SessionDep):
 
 
 @app.patch("/api/v1/profile", response_model=UserProfileResponse)
-async def update_profile(profile_in: UserProfileUpdate, session: SessionDep):
+async def update_profile(
+    profile_in: UserProfileUpdate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Update user profile."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found. Create one first.")
@@ -483,17 +1073,51 @@ async def update_profile(profile_in: UserProfileUpdate, session: SessionDep):
     return profile
 
 
+@app.get("/api/v1/recruiters/directory", response_model=list[PublicProfileResponse])
+async def recruiter_directory(
+    session: SessionDep,
+    current_user: UserTable = Depends(require_recruiter),
+):
+    """Directory of job seekers who have opted in to public visibility.
+
+    Since the mock session has no ORM relationships, users and profiles are
+    queried separately and joined/filtered in Python.
+    """
+    # All job seeker user ids
+    users_result = await session.execute(select(UserTable))
+    users = users_result.scalars().all()
+    job_seeker_ids = {u.id for u in users if u.role == "job_seeker"}
+
+    # All profiles
+    profiles_result = await session.execute(select(UserProfile))
+    profiles = profiles_result.scalars().all()
+
+    # Keep only job seekers who opted in; PublicProfileResponse excludes email/phone
+    public = [
+        p
+        for p in profiles
+        if p.user_id in job_seeker_ids and getattr(p, "visibility_opt_in", False)
+    ]
+    return public
+
+
 # Education CRUD
 @app.post("/api/v1/profile/education", response_model=EducationResponse, status_code=201)
-async def create_education(edu_in: EducationCreate, session: SessionDep):
+async def create_education(
+    edu_in: EducationCreate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Add education entry to profile."""
     # Get the profile
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found. Create profile first.")
 
-    education = Education(**edu_in.model_dump(), profile_id=profile.id)
+    education = Education(**edu_in.model_dump(), profile_id=profile.id, user_id=current_user.id)
     session.add(education)
     await session.flush()
     await session.refresh(education)
@@ -514,7 +1138,7 @@ async def create_education(edu_in: EducationCreate, session: SessionDep):
         detail=edu_in.description,
         source=Source.SELF_REPORTED,
     )
-    atom = AtomTable.from_schema(atom_in)
+    atom = AtomTable.from_schema(atom_in, user_id=current_user.id)
     session.add(atom)
     await session.flush()
     await session.refresh(atom)
@@ -525,37 +1149,51 @@ async def create_education(edu_in: EducationCreate, session: SessionDep):
         action=atom.action,
         detail=atom.detail,
         session=session,
+        user_id=current_user.id,
     )
 
     return education
 
 
 @app.get("/api/v1/profile/education", response_model=list[EducationResponse])
-async def list_education(session: SessionDep):
+async def list_education(session: SessionDep, current_user: UserTable = Depends(get_current_user)):
     """List all education entries for the profile."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         return []
 
-    result = await session.execute(select(Education).where(Education.profile_id == profile.id))
+    result = await session.execute(
+        select(Education)
+        .where(Education.profile_id == profile.id)
+        .where(Education.user_id == current_user.id)
+    )
     return result.scalars().all()
 
 
 @app.get("/api/v1/profile/education/{edu_id}", response_model=EducationResponse)
-async def get_education(edu_id: UUID, session: SessionDep):
+async def get_education(
+    edu_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Get a specific education entry."""
     education = await session.get(Education, edu_id)
-    if not education:
+    if not education or education.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Education entry not found")
     return education
 
 
 @app.patch("/api/v1/profile/education/{edu_id}", response_model=EducationResponse)
-async def update_education(edu_id: UUID, edu_in: EducationUpdate, session: SessionDep):
+async def update_education(
+    edu_id: UUID,
+    edu_in: EducationUpdate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Update an education entry."""
     education = await session.get(Education, edu_id)
-    if not education:
+    if not education or education.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Education entry not found")
 
     update_data = edu_in.model_dump(exclude_unset=True)
@@ -570,24 +1208,34 @@ async def update_education(edu_id: UUID, edu_in: EducationUpdate, session: Sessi
 
 
 @app.delete("/api/v1/profile/education/{edu_id}", status_code=204)
-async def delete_education(edu_id: UUID, session: SessionDep):
+async def delete_education(
+    edu_id: UUID, session: SessionDep, current_user: UserTable = Depends(require_verified_user)
+):
     """Delete an education entry."""
     education = await session.get(Education, edu_id)
-    if not education:
+    if not education or education.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Education entry not found")
     await session.delete(education)
 
 
 # Certification CRUD
 @app.post("/api/v1/profile/certifications", response_model=CertificationResponse, status_code=201)
-async def create_certification(cert_in: CertificationCreate, session: SessionDep):
+async def create_certification(
+    cert_in: CertificationCreate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Add certification to profile."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found. Create profile first.")
 
-    certification = Certification(**cert_in.model_dump(), profile_id=profile.id)
+    certification = Certification(
+        **cert_in.model_dump(), profile_id=profile.id, user_id=current_user.id
+    )
     session.add(certification)
     await session.flush()
     await session.refresh(certification)
@@ -595,33 +1243,46 @@ async def create_certification(cert_in: CertificationCreate, session: SessionDep
 
 
 @app.get("/api/v1/profile/certifications", response_model=list[CertificationResponse])
-async def list_certifications(session: SessionDep):
+async def list_certifications(
+    session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """List all certifications for the profile."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         return []
 
     result = await session.execute(
-        select(Certification).where(Certification.profile_id == profile.id)
+        select(Certification)
+        .where(Certification.profile_id == profile.id)
+        .where(Certification.user_id == current_user.id)
     )
     return result.scalars().all()
 
 
 @app.get("/api/v1/profile/certifications/{cert_id}", response_model=CertificationResponse)
-async def get_certification(cert_id: UUID, session: SessionDep):
+async def get_certification(
+    cert_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Get a specific certification."""
     certification = await session.get(Certification, cert_id)
-    if not certification:
+    if not certification or certification.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Certification not found")
     return certification
 
 
 @app.patch("/api/v1/profile/certifications/{cert_id}", response_model=CertificationResponse)
-async def update_certification(cert_id: UUID, cert_in: CertificationUpdate, session: SessionDep):
+async def update_certification(
+    cert_id: UUID,
+    cert_in: CertificationUpdate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Update a certification."""
     certification = await session.get(Certification, cert_id)
-    if not certification:
+    if not certification or certification.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Certification not found")
 
     update_data = cert_in.model_dump(exclude_unset=True)
@@ -636,10 +1297,12 @@ async def update_certification(cert_id: UUID, cert_in: CertificationUpdate, sess
 
 
 @app.delete("/api/v1/profile/certifications/{cert_id}", status_code=204)
-async def delete_certification(cert_id: UUID, session: SessionDep):
+async def delete_certification(
+    cert_id: UUID, session: SessionDep, current_user: UserTable = Depends(require_verified_user)
+):
     """Delete a certification."""
     certification = await session.get(Certification, cert_id)
-    if not certification:
+    if not certification or certification.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Certification not found")
     await session.delete(certification)
 
@@ -649,10 +1312,13 @@ async def delete_certification(cert_id: UUID, session: SessionDep):
 async def create_profile_file(
     file: UploadFile,
     kind: Annotated[FileKind, Form()],
-    session: SessionDep = None,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
 ):
     """Upload a profile file (degree, certificate, resume, etc.)."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found. Create profile first.")
@@ -682,6 +1348,7 @@ async def create_profile_file(
     # Create record
     profile_file = ProfileFile(
         profile_id=profile.id,
+        user_id=current_user.id,
         kind=kind.value,
         filename=file.filename,
         content_type=file.content_type or "application/octet-stream",
@@ -695,31 +1362,43 @@ async def create_profile_file(
 
 
 @app.get("/api/v1/profile/files", response_model=list[ProfileFileResponse])
-async def list_profile_files(session: SessionDep):
+async def list_profile_files(
+    session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """List all profile files."""
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         return []
 
-    result = await session.execute(select(ProfileFile).where(ProfileFile.profile_id == profile.id))
+    result = await session.execute(
+        select(ProfileFile)
+        .where(ProfileFile.profile_id == profile.id)
+        .where(ProfileFile.user_id == current_user.id)
+    )
     return result.scalars().all()
 
 
 @app.get("/api/v1/profile/files/{file_id}", response_model=ProfileFileResponse)
-async def get_profile_file(file_id: UUID, session: SessionDep):
+async def get_profile_file(
+    file_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Get a specific profile file."""
     profile_file = await session.get(ProfileFile, file_id)
-    if not profile_file:
+    if not profile_file or profile_file.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="File not found")
     return profile_file
 
 
 @app.delete("/api/v1/profile/files/{file_id}", status_code=204)
-async def delete_profile_file(file_id: UUID, session: SessionDep):
+async def delete_profile_file(
+    file_id: UUID, session: SessionDep, current_user: UserTable = Depends(require_verified_user)
+):
     """Delete a profile file and its storage."""
     profile_file = await session.get(ProfileFile, file_id)
-    if not profile_file:
+    if not profile_file or profile_file.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="File not found")
 
     # Delete from storage
@@ -733,9 +1412,13 @@ async def delete_profile_file(file_id: UUID, session: SessionDep):
 
 # Job Board CRUD
 @app.post("/api/v1/jobs", response_model=JobCardResponse, status_code=201)
-async def create_job_card(job_in: JobCardCreate, session: SessionDep):
+async def create_job_card(
+    job_in: JobCardCreate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Create a job card (manual entry)."""
-    job = JobCard(**job_in.model_dump())
+    job = JobCard(**job_in.model_dump(), user_id=current_user.id)
     session.add(job)
     await session.flush()
     await session.refresh(job)
@@ -745,6 +1428,7 @@ async def create_job_card(job_in: JobCardCreate, session: SessionDep):
 @app.get("/api/v1/jobs", response_model=JobSearchResponse)
 async def search_jobs(
     session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
     query: Annotated[str | None, Query()] = None,
     location: Annotated[str | None, Query()] = None,
     is_remote: Annotated[bool | None, Query()] = None,
@@ -767,12 +1451,14 @@ async def search_jobs(
 
     profile = None
     if sort_by == "match" or min_match is not None:
-        result = await session.execute(select(UserProfile).limit(1))
+        result = await session.execute(
+            select(UserProfile).where(UserProfile.user_id == current_user.id)
+        )
         profile = result.scalar_one_or_none()
         if not profile:
             raise HTTPException(status_code=404, detail="Profile not found. Create profile first.")
 
-    stmt = select(JobCard)
+    stmt = select(JobCard).where(JobCard.user_id == current_user.id)
 
     if is_active is not None:
         stmt = stmt.where(JobCard.is_active == is_active)
@@ -828,6 +1514,7 @@ async def search_jobs(
                 select(JobMatch).where(
                     JobMatch.job_id.in_(job_ids),
                     JobMatch.profile_id == profile.id,
+                    JobMatch.user_id == current_user.id,
                 )
             )
             matches = {m.job_id: m.overall_score for m in match_result.scalars().all()}
@@ -854,6 +1541,7 @@ async def search_jobs(
 @app.post("/api/v1/jobs/sync", response_model=IngestionRunResponse)
 async def sync_jobs(
     session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
     queries: list[str] | None = None,
     sources: list[JobSource] | None = None,
     limit_per_source: int = 50,
@@ -866,17 +1554,21 @@ async def sync_jobs(
         queries=queries,
         sources=sources,
         limit_per_source=limit_per_source,
+        user_id=current_user.id,
     )
     return run
 
 
 # Job Stats
 @app.get("/api/v1/jobs/stats", response_model=JobStatsResponse)
-async def get_job_stats(session: SessionDep):
+async def get_job_stats(
+    session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
+):
     """Get job board statistics."""
     from database import async_session_maker
 
-    stats = await get_ingestion_stats(async_session_maker)
+    stats = await get_ingestion_stats(async_session_maker, user_id=current_user.id)
     return stats
 
 
@@ -884,17 +1576,23 @@ async def get_job_stats(session: SessionDep):
 @app.get("/api/v1/jobs/actions", response_model=list[UserJobActionResponse])
 async def list_job_actions(
     session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
     action: UserJobActionEnum | None = None,
 ):
     """List user job actions (saved, applied, dismissed)."""
     from models import UserProfile
 
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         return []
 
-    stmt = select(UserJobActionTable).where(UserJobActionTable.profile_id == profile.id)
+    stmt = select(UserJobActionTable).where(
+        UserJobActionTable.profile_id == profile.id,
+        UserJobActionTable.user_id == current_user.id,
+    )
     if action:
         stmt = stmt.where(UserJobActionTable.action == action.value)
     stmt = stmt.order_by(UserJobActionTable.created_at.desc())
@@ -903,19 +1601,26 @@ async def list_job_actions(
 
 
 @app.get("/api/v1/jobs/{job_id}", response_model=JobCardResponse)
-async def get_job_card(job_id: UUID, session: SessionDep):
+async def get_job_card(
+    job_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Get a specific job card."""
     job = await session.get(JobCard, job_id)
-    if not job:
+    if not job or job.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Job not found")
     return job
 
 
 @app.patch("/api/v1/jobs/{job_id}", response_model=JobCardResponse)
-async def update_job_card(job_id: UUID, job_in: JobCardUpdate, session: SessionDep):
+async def update_job_card(
+    job_id: UUID,
+    job_in: JobCardUpdate,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Update a job card."""
     job = await session.get(JobCard, job_id)
-    if not job:
+    if not job or job.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Job not found")
 
     update_data = job_in.model_dump(exclude_unset=True)
@@ -930,26 +1635,32 @@ async def update_job_card(job_id: UUID, job_in: JobCardUpdate, session: SessionD
 
 
 @app.delete("/api/v1/jobs/{job_id}", status_code=204)
-async def delete_job_card(job_id: UUID, session: SessionDep):
+async def delete_job_card(
+    job_id: UUID, session: SessionDep, current_user: UserTable = Depends(require_verified_user)
+):
     """Delete a job card."""
     job = await session.get(JobCard, job_id)
-    if not job:
+    if not job or job.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Job not found")
     await session.delete(job)
 
 
 # Job Match
 @app.get("/api/v1/jobs/{job_id}/match", response_model=MatchResponse)
-async def match_job(job_id: UUID, session: SessionDep):
+async def match_job(
+    job_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Get match score for a job against the user profile."""
     job = await session.get(JobCard, job_id)
-    if not job:
+    if not job or job.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Job not found")
 
     # Get the profile
     from models import UserProfile
 
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found. Create profile first.")
@@ -959,6 +1670,7 @@ async def match_job(job_id: UUID, session: SessionDep):
         select(JobMatch).where(
             JobMatch.job_id == job_id,
             JobMatch.profile_id == profile.id,
+            JobMatch.user_id == current_user.id,
         )
     )
     existing_match = result.scalar_one_or_none()
@@ -1029,6 +1741,7 @@ async def match_job(job_id: UUID, session: SessionDep):
     match = JobMatch(
         job_id=job_id,
         profile_id=profile.id,
+        user_id=current_user.id,
         overall_score=overall_score,
         keyword_score=keyword_score,
         semantic_score=semantic_score,
@@ -1054,16 +1767,23 @@ async def match_job(job_id: UUID, session: SessionDep):
 
 # User Job Actions
 @app.post("/api/v1/jobs/{job_id}/action", response_model=UserJobActionResponse)
-async def job_action(job_id: UUID, action: UserJobActionEnum, session: SessionDep):
+async def job_action(
+    job_id: UUID,
+    action: UserJobActionEnum,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """Save, apply, dismiss, or unsave a job."""
     job = await session.get(JobCard, job_id)
-    if not job:
+    if not job or job.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Job not found")
 
     # Get the profile
     from models import UserProfile
 
-    result = await session.execute(select(UserProfile).limit(1))
+    result = await session.execute(
+        select(UserProfile).where(UserProfile.user_id == current_user.id)
+    )
     profile = result.scalar_one_or_none()
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found. Create profile first.")
@@ -1072,6 +1792,7 @@ async def job_action(job_id: UUID, action: UserJobActionEnum, session: SessionDe
     user_action = UserJobActionTable(
         profile_id=profile.id,
         job_id=job_id,
+        user_id=current_user.id,
         action=action.value,
         metadata_json=None,
     )
@@ -1083,7 +1804,11 @@ async def job_action(job_id: UUID, action: UserJobActionEnum, session: SessionDe
 
 # Verification Result
 @app.post("/api/v1/verify/jd", response_model=VerifyAndGenerateResponse, status_code=201)
-async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
+async def verify_jd(
+    request: VerifyAndGenerateRequest,
+    session: SessionDep,
+    current_user: UserTable = Depends(require_verified_user),
+):
     """
     Verify a job description against stored atoms and optionally generate documents.
     """
@@ -1093,7 +1818,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
 
     if not jd_text and job_card_id:
         job = await session.get(JobCard, job_card_id)
-        if not job:
+        if not job or job.user_id != current_user.id:
             raise HTTPException(status_code=404, detail="Job card not found")
         jd_text = job.description_text or job.description or ""
 
@@ -1115,7 +1840,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
     )
 
     # Generate bullets
-    generate_response = await generate_bullets(bullet_request, session)
+    generate_response = await generate_bullets(bullet_request, session, current_user.id)
 
     # Verify each generated bullet
     from schemas import VerifyRequest
@@ -1130,7 +1855,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
             metrics=[],
             top_k=5,
         )
-        verify_resp = await verify_bullet_endpoint(verify_req, session)
+        verify_resp = await verify_bullet_endpoint(verify_req, session, current_user.id)
 
         if verify_resp.matches:
             verified_bullets.append(
@@ -1172,6 +1897,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
 
     verification = VerificationResult(
         job_card_id=UUID(job_card_id) if job_card_id else None,
+        user_id=current_user.id,
         jd_text=jd_text,
         jd_hash=jd_hash,
         bullets=verified_bullets,
@@ -1212,6 +1938,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
 
             resume_doc = GeneratedDocument(
                 job_card_id=UUID(job_card_id) if job_card_id else None,
+                user_id=current_user.id,
                 verification_result_id=verification.id,
                 kind=DocumentKind.RESUME.value,
                 title=f"Resume - {jd_text[:50]}...",
@@ -1239,6 +1966,7 @@ async def verify_jd(request: VerifyAndGenerateRequest, session: SessionDep):
 
             cover_doc = GeneratedDocument(
                 job_card_id=UUID(job_card_id) if job_card_id else None,
+                user_id=current_user.id,
                 verification_result_id=verification.id,
                 kind=DocumentKind.COVER_LETTER.value,
                 title=f"Cover Letter - {jd_text[:50]}...",
@@ -1639,11 +2367,12 @@ Sincerely,
 @app.get("/api/v1/documents", response_model=list[GeneratedDocumentResponse])
 async def list_documents(
     session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
     job_card_id: Annotated[UUID | None, Query()] = None,
     kind: Annotated[DocumentKind | None, Query()] = None,
 ):
     """List generated documents with optional filters."""
-    stmt = select(GeneratedDocument)
+    stmt = select(GeneratedDocument).where(GeneratedDocument.user_id == current_user.id)
 
     if job_card_id:
         stmt = stmt.where(GeneratedDocument.job_card_id == job_card_id)
@@ -1656,19 +2385,26 @@ async def list_documents(
 
 
 @app.get("/api/v1/documents/{doc_id}", response_model=GeneratedDocumentResponse)
-async def get_document(doc_id: UUID, session: SessionDep):
+async def get_document(
+    doc_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Get a specific generated document."""
     doc = await session.get(GeneratedDocument, doc_id)
-    if not doc:
+    if not doc or doc.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Document not found")
     return doc
 
 
 @app.patch("/api/v1/documents/{doc_id}", response_model=GeneratedDocumentResponse)
-async def update_document(doc_id: UUID, doc_in: GeneratedDocumentUpdate, session: SessionDep):
+async def update_document(
+    doc_id: UUID,
+    doc_in: GeneratedDocumentUpdate,
+    session: SessionDep,
+    current_user: UserTable = Depends(get_current_user),
+):
     """Update a generated document."""
     doc = await session.get(GeneratedDocument, doc_id)
-    if not doc:
+    if not doc or doc.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Document not found")
 
     update_data = doc_in.model_dump(exclude_unset=True)
@@ -1683,9 +2419,164 @@ async def update_document(doc_id: UUID, doc_in: GeneratedDocumentUpdate, session
 
 
 @app.delete("/api/v1/documents/{doc_id}", status_code=204)
-async def delete_document(doc_id: UUID, session: SessionDep):
+async def delete_document(
+    doc_id: UUID, session: SessionDep, current_user: UserTable = Depends(get_current_user)
+):
     """Delete a generated document."""
     doc = await session.get(GeneratedDocument, doc_id)
-    if not doc:
+    if not doc or doc.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Document not found")
     await session.delete(doc)
+
+
+async def emit_analytics(
+    session: SessionDep,
+    event: str,
+    user_id: UUID | None = None,
+    guest_session_id: UUID | None = None,
+    metadata_json: dict | None = None,
+) -> None:
+    """Record an analytics event for the current actor (user or guest)."""
+    session.add(
+        AnalyticsEventTable(
+            event=event,
+            user_id=user_id,
+            guest_session_id=guest_session_id,
+            metadata_json=metadata_json or {},
+        )
+    )
+    await session.flush()
+
+
+# ── Analytics events ───────────────────────────────────────────────
+
+ALLOWED_EVENTS = {
+    "export_clicked",
+    "register_started",
+}
+
+
+class EventCreate(BaseModel):
+    """Request to record an analytics event."""
+
+    event: str
+    metadata_json: dict | None = None
+
+
+@app.post("/api/v1/events", status_code=200)
+async def track_event(
+    event_in: EventCreate,
+    session: SessionDep,
+    actor: UserTable | GuestSessionTable | None = Depends(get_actor_existing),
+):
+    """Record an analytics event for the current actor (user or guest)."""
+    if event_in.event not in ALLOWED_EVENTS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Event '{event_in.event}' not in allowlist: {sorted(ALLOWED_EVENTS)}",
+        )
+    user_id = actor.id if isinstance(actor, UserTable) else None
+    guest_session_id = actor.id if isinstance(actor, GuestSessionTable) else None
+    session.add(
+        AnalyticsEventTable(
+            event=event_in.event,
+            user_id=user_id,
+            guest_session_id=guest_session_id,
+            metadata_json=event_in.metadata_json or {},
+        )
+    )
+    await session.flush()
+    return {"status": "ok"}
+
+
+# ── Tailor stub ──────────────────────────────────────────────────────
+
+TAILORED_MARKDOWN = """---
+title: Tailored Resume
+template: modern
+---
+
+# Tailored Resume
+
+## Summary
+
+Experienced professional with a track record of delivering high-impact solutions.
+
+## Experience
+
+- Delivered scalable solutions for leading technology companies.
+- Improved system performance through targeted optimizations.
+
+## Skills
+
+- Python
+- FastAPI
+- PostgreSQL
+"""
+
+
+@app.post("/api/v1/tailor")
+async def tailor(
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    _: None = Depends(require_tailor_rate_limit),
+    actor: tuple[UUID | None, UUID | None] = Depends(get_actor_or_create),
+):
+    """Stub tailor endpoint — returns hardcoded markdown and logs analytics.
+
+    Rate limited to 1 run per guest session via require_tailor_rate_limit.
+    """
+    user_id, guest_session_id = actor
+
+    # Per-guest cap: max 1 tailor run per guest session (atomic, concurrency-safe)
+    if guest_session_id is not None:
+        result = await session.execute(
+            update(GuestSessionTable)
+            .where(GuestSessionTable.id == guest_session_id)
+            .where(GuestSessionTable.tailor_runs_count < 1)
+            .values(tailor_runs_count=GuestSessionTable.tailor_runs_count + 1)
+        )
+        if result.rowcount == 0:
+            raise HTTPException(status_code=403, detail="GUEST_LIMIT_REACHED")
+
+    # Emit tailor_run_started
+    session.add(
+        AnalyticsEventTable(
+            event="tailor_run_started",
+            user_id=user_id,
+            guest_session_id=guest_session_id,
+            metadata_json={},
+        )
+    )
+
+    # Insert generated document with guest_session_id set
+    doc = GeneratedDocument(
+        user_id=user_id,
+        guest_session_id=guest_session_id,
+        kind=DocumentKind.RESUME.value,
+        title="Tailored Resume",
+        markdown_content=TAILORED_MARKDOWN,
+        atom_ids_used=[],
+        generation_params={},
+    )
+    session.add(doc)
+    await session.flush()
+    await session.refresh(doc)
+
+    # Emit tailor_run_completed
+    session.add(
+        AnalyticsEventTable(
+            event="tailor_run_completed",
+            user_id=user_id,
+            guest_session_id=guest_session_id,
+            metadata_json={"document_id": str(doc.id)},
+        )
+    )
+    await session.flush()
+
+    return {
+        "tailored_output": TAILORED_MARKDOWN,
+        "document_id": str(doc.id),
+        "actor": "user" if user_id is not None else "guest",
+    }

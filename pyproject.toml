@@ -77,7 +77,11 @@ select = [
     "PIE", # flake8-pie
     "RUF", # ruff-specific rules
 ]
-ignore = []
+ignore = [
+    # FastAPI's Depends() is the required dependency-injection mechanism;
+    # flagging it as a bugbear default-argument call is a false positive.
+    "B008",
+]
 # Allow longer lines in generated/alembic files, SQL query strings, CSS templates, and mock data
 [tool.ruff.lint.per-file-ignores]
 "alembic/versions/*" = ["E501"]

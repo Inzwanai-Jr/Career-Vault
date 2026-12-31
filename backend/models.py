@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from sqlalchemy import ForeignKey
 from sqlmodel import JSON, Column, Field, SQLModel
 
 if TYPE_CHECKING:
@@ -31,6 +32,13 @@ class ContextKind(StrEnum):
     PROJECT = "project"
 
 
+class UserRole(StrEnum):
+    """User role for authorization."""
+
+    JOB_SEEKER = "job_seeker"
+    RECRUITER = "recruiter"
+
+
 class AtomTable(SQLModel, table=True):
     """Persistent atom — embeddings live in a separate table when needed (YAGNI)."""
 
@@ -44,6 +52,16 @@ class AtomTable(SQLModel, table=True):
     metrics: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     detail: str | None = Field(default=None)
     source: str = Field(default="self_reported", index=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=True, index=True)
+    guest_session_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            sa.Uuid(),
+            ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+            index=True,
+            nullable=True,
+        ),
+    )
     created_at: date = Field(default_factory=date.today, nullable=False)
     updated_at: date = Field(default_factory=date.today, nullable=False)
 
@@ -84,7 +102,7 @@ class AtomTable(SQLModel, table=True):
         )
 
     @classmethod
-    def from_schema(cls, atom_create: AtomCreate) -> AtomTable:
+    def from_schema(cls, atom_create: AtomCreate, user_id: UUID | None = None) -> AtomTable:
         """Create table row from AtomCreate schema."""
 
         return cls(
@@ -95,6 +113,7 @@ class AtomTable(SQLModel, table=True):
             metrics=[m.model_dump(mode="json") for m in atom_create.metrics],
             detail=atom_create.detail,
             source=atom_create.source.value,
+            user_id=user_id,
         )
 
 
@@ -107,6 +126,7 @@ class AtomEmbeddingTable(SQLModel, table=True):
     embedding: str = Field(sa_column=Column(sa.Text, nullable=False))  # vector(1536) as text
     model_version: str = Field(max_length=64, nullable=False)
     content_hash: str = Field(max_length=64, nullable=False)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
     )
@@ -138,6 +158,16 @@ class Education(SQLModel, table=True):
     atom_id: UUID | None = Field(
         foreign_key="atoms.id", default=None, index=True
     )  # links to the AtomTable row representing this education entry
+    user_id: UUID = Field(foreign_key="users.id", nullable=True, index=True)
+    guest_session_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            sa.Uuid(),
+            ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+            index=True,
+            nullable=True,
+        ),
+    )
 
     institution: str = Field(nullable=False)
     degree: str = Field(nullable=False)  # e.g., "Bachelor of Science", "Master of Arts"
@@ -167,6 +197,16 @@ class Certification(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=True, index=True)
+    guest_session_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            sa.Uuid(),
+            ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+            index=True,
+            nullable=True,
+        ),
+    )
 
     name: str = Field(nullable=False)  # e.g., "AWS Certified Solutions Architect"
     issuer: str = Field(nullable=False)  # e.g., "Amazon Web Services"
@@ -195,6 +235,16 @@ class ProfileFile(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=True, index=True)
+    guest_session_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            sa.Uuid(),
+            ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+            index=True,
+            nullable=True,
+        ),
+    )
 
     kind: str = Field(nullable=False)  # FileKind enum values
     filename: str = Field(nullable=False)  # Original filename
@@ -220,6 +270,7 @@ class UserProfile(SQLModel, table=True):
     __tablename__ = "user_profile"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
     # Identity
     full_name: str = Field(nullable=False)
     headline: str | None = Field(default=None, max_length=220)  # LinkedIn-style headline
@@ -244,6 +295,7 @@ class UserProfile(SQLModel, table=True):
     # Settings
     timezone: str = Field(default="UTC")
     locale: str = Field(default="en-US")
+    visibility_opt_in: bool = Field(default=False, nullable=False)
     # Timestamps
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
@@ -270,6 +322,7 @@ class JobCard(SQLModel, table=True):
     __tablename__ = "job_card"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
 
     # Source tracking
     source: str = Field(nullable=False, index=True)  # JobSource enum
@@ -343,6 +396,7 @@ class JobMatch(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     job_id: UUID = Field(foreign_key="job_card.id", nullable=False, index=True)
     profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
 
     # Match scores (0-100)
     overall_score: float = Field(default=0.0, ge=0.0, le=100.0)
@@ -375,6 +429,7 @@ class UserJobActionTable(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     profile_id: UUID = Field(foreign_key="user_profile.id", nullable=False, index=True)
     job_id: UUID = Field(foreign_key="job_card.id", nullable=False, index=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
     action: str = Field(nullable=False)  # UserJobAction enum
     metadata_json: dict | None = Field(default=None, sa_column=Column(JSON, nullable=True))
     # e.g., for APPLY: { "cover_letter": "...", "referral_url": "..." }
@@ -391,6 +446,7 @@ class IngestionRun(SQLModel, table=True):
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     source: str = Field(nullable=False)  # JobSource enum
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
     started_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
     )
@@ -408,6 +464,7 @@ class VerificationResult(SQLModel, table=True):
     __tablename__ = "verification_result"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
 
     # Links
     job_card_id: UUID | None = Field(foreign_key="job_card.id", default=None, index=True)
@@ -450,6 +507,16 @@ class GeneratedDocument(SQLModel, table=True):
     __tablename__ = "generated_document"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=True, index=True)
+    guest_session_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            sa.Uuid(),
+            ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+            index=True,
+            nullable=True,
+        ),
+    )
 
     # Links
     job_card_id: UUID | None = Field(foreign_key="job_card.id", default=None, index=True)
@@ -477,3 +544,87 @@ class GeneratedDocument(SQLModel, table=True):
     updated_at: datetime = Field(
         default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
     )
+
+
+class UserTable(SQLModel, table=True):
+    """Application user — owns profiles, atoms, jobs, and sessions."""
+
+    __tablename__ = "users"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    email: str = Field(unique=True, index=True, nullable=False)
+    password_hash: str = Field(nullable=False)
+    role: str = Field(default="job_seeker", nullable=False)  # "job_seeker" | "recruiter"
+    email_verified: bool = Field(default=False, nullable=False)
+    was_guest: bool = Field(default=False, nullable=False)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    updated_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class SessionTable(SQLModel, table=True):
+    """Server-side session — tracks authenticated users via HttpOnly cookie."""
+
+    __tablename__ = "sessions"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
+    expires_at: datetime = Field(nullable=False)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class EmailVerificationToken(SQLModel, table=True):
+    """One-time email verification token — links a user to a verification challenge."""
+
+    __tablename__ = "email_verification_tokens"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="users.id", nullable=False, index=True)
+    token: str = Field(unique=True, index=True, nullable=False)
+    expires_at: datetime = Field(nullable=False)
+    used_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class GuestSessionTable(SQLModel, table=True):
+    """Guest session — tracks anonymous users via HttpOnly cookie for tailoring cap."""
+
+    __tablename__ = "guest_sessions"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    ip_address: str = Field(index=True, nullable=False)
+    tailor_runs_count: int = Field(default=0, nullable=False)
+    expires_at: datetime = Field(nullable=False)
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+
+
+class AnalyticsEventTable(SQLModel, table=True):
+    """Analytics event — records user/guest funnel events for activation measurement."""
+
+    __tablename__ = "analytics_events"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    event: str = Field(index=True, nullable=False)
+    user_id: UUID | None = Field(default=None, foreign_key="users.id", index=True)
+    guest_session_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            sa.Uuid(),
+            ForeignKey("guest_sessions.id", ondelete="SET NULL"),
+            index=True,
+            nullable=True,
+        ),
+    )
+    timestamp: datetime = Field(
+        default_factory=lambda: datetime.now(UTC).replace(tzinfo=None), nullable=False
+    )
+    metadata_json: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))

@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # Database
     database_url: str = "postgresql+asyncpg://postgres:postgres@db:5432/career_vault"
     db_echo: bool = False
+    trusted_proxy_hops: int = 0
 
     # API
     api_host: str = "0.0.0.0"
