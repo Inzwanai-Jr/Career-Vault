@@ -170,6 +170,45 @@ class MockAsyncSession:
                             store[str(row.id)] = row
                     return mock_result
 
+        # Handle raw SQL text queries for dev metrics (scalar results)
+        stmt_lower = stmt_str.lower()
+        if "analytics_events" in stmt_lower:
+            if "guest_session_created" in stmt_lower:
+                # Dev query 1: guest_to_register_rate
+                guest_count = sum(
+                    1 for e in self._analytics_events.values() if e.event == "guest_session_created"
+                )
+                registered_ids = {
+                    e.user_id
+                    for e in self._analytics_events.values()
+                    if e.event == "register_completed" and e.user_id is not None
+                }
+                converted_count = sum(
+                    1
+                    for uid in registered_ids
+                    if str(uid) in self._users and self._users[str(uid)].was_guest
+                )
+                rate = None if guest_count == 0 else converted_count / guest_count
+                mock_result = MagicMock()
+                mock_result.scalar.return_value = rate
+                return mock_result
+            if "register_completed" in stmt_lower:
+                # Dev query 2: guest_attribution_rate
+                registered_ids = {
+                    e.user_id
+                    for e in self._analytics_events.values()
+                    if e.event == "register_completed" and e.user_id is not None
+                }
+                was_guest_count = sum(
+                    1
+                    for uid in registered_ids
+                    if str(uid) in self._users and self._users[str(uid)].was_guest
+                )
+                rate = None if len(registered_ids) == 0 else was_guest_count / len(registered_ids)
+                mock_result = MagicMock()
+                mock_result.scalar.return_value = rate
+                return mock_result
+
         # Handle ORM select statements - check for each table
         for model in [
             AtomTable,
@@ -202,6 +241,7 @@ class MockAsyncSession:
                 )
                 mock_result.first.return_value = rows[0] if rows else None
                 mock_result.scalar_one_or_none.return_value = rows[0] if rows else None
+                mock_result.scalar.return_value = rows[0] if rows else None
                 return mock_result
 
         return MagicMock()

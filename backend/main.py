@@ -100,7 +100,7 @@ from services.ingestion import JobIngestionService, get_ingestion_stats, run_man
 from services.llm import COVER_LETTER_PROMPT, RESUME_PROMPT, get_llm_client
 from services.parse import parse_text_to_atoms
 from services.verifier import store_atom_embedding, verify_bullet
-from sqlmodel import func, select, update
+from sqlmodel import func, select, text, update
 
 app = FastAPI(title="Career Vault API")
 
@@ -602,6 +602,52 @@ async def guest_status(
         "actor": "anonymous",
         "email_verified": None,
         "tailor_runs_remaining": None,
+    }
+
+
+@app.get("/api/v1/dev/guest-metrics")
+async def guest_metrics(session: SessionDep):
+    """Dev-only endpoint: guest-to-register conversion and guest attribution rates.
+
+    Metric 1 (guest_to_register_rate): share of guest sessions that convert to a
+    registered account. Denominator is guest sessions, not unique humans — a user
+    who tries as guest in two browsers counts twice in the denominator.
+
+    Metric 2 (guest_attribution_rate): share of registered users who were guests
+    at registration time. A user who tries as guest in browser 1 but registers
+    directly in browser 2 is was_guest=false (registered not-from-guest at
+    registration time).
+    """
+    GUEST_TO_REGISTER_SQL = """
+        WITH guest_sessions_started AS (
+            SELECT COUNT(*) AS n FROM analytics_events
+            WHERE event = 'guest_session_created'
+        ),
+        guest_converted_users AS (
+            SELECT COUNT(DISTINCT u.id) AS n
+            FROM users u
+            JOIN analytics_events e ON e.user_id = u.id
+              AND e.event = 'register_completed'
+            WHERE u.was_guest = true
+        )
+        SELECT CASE WHEN gs.n = 0 THEN NULL
+               ELSE gc.n::float / gs.n END AS guest_to_register_rate
+        FROM guest_sessions_started gs, guest_converted_users gc
+    """
+    GUEST_ATTRIBUTION_SQL = """
+        SELECT COUNT(DISTINCT u.id) FILTER (WHERE u.was_guest)::float
+               / NULLIF(COUNT(DISTINCT u.id), 0) AS guest_attribution_rate
+        FROM users u
+        JOIN analytics_events e ON e.user_id = u.id
+          AND e.event = 'register_completed'
+    """
+    result1 = await session.execute(text(GUEST_TO_REGISTER_SQL))
+    rate1 = result1.scalar()
+    result2 = await session.execute(text(GUEST_ATTRIBUTION_SQL))
+    rate2 = result2.scalar()
+    return {
+        "guest_to_register_rate": rate1,
+        "guest_attribution_rate": rate2,
     }
 
 
