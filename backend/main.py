@@ -606,7 +606,7 @@ async def guest_status(
 
 
 @app.get("/api/v1/dev/guest-metrics")
-async def guest_metrics(session: SessionDep):
+async def guest_metrics(session: SessionDep, current_user: UserTable = Depends(require_recruiter)):
     """Dev-only endpoint: guest-to-register conversion and guest attribution rates.
 
     Metric 1 (guest_to_register_rate): share of guest sessions that convert to a
