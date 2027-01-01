@@ -11,7 +11,8 @@ class Settings(BaseSettings):
     )
 
     # Database
-    database_url: str = "postgresql+asyncpg://postgres:postgres@db:5432/career_vault"
+    # Use localhost for local development; change to "db:5432" for Docker Compose
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/career_vault"
     db_echo: bool = False
 
     # API

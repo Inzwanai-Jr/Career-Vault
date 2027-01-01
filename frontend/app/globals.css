@@ -5,22 +5,127 @@
   --foreground: #171717;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+/* Landing page design tokens - Career Vault colors (from landing page palette) */
+@theme {
+  --color-ink: #0e2b1a;
+  --color-vault: #42d674;
+  --color-forest: #1c7a3f;
+  --color-slate: #3d5a47;
+  --color-mist: #e3f0a3;
+  --color-paper: #ffffff;
+  --color-line: #badba2;
+  --color-lavender: #e3f0a3;
+  --color-lavender-edge: #badba2;
+  --color-stage: #badba2;
+  --color-stage-edge: #80ef80;
+  --color-plum: #1c7a3f;
+  --color-plum-soft: #42d674;
+  --color-step: #f2f9d6;
+  --color-night: #0f2a1a;
+  --color-night-edge: #1f4a30;
+  --color-night-bar: #0a2014;
+  --color-night-line: #285c3c;
+  --color-night-menu: #0a2014;
+  --color-night-active: #2a6a45;
+  --color-night-badge: #1f5234;
+  --color-night-tile: #23563a;
+  --color-night-card: #153a25;
+  --color-night-ai: #1b4a2f;
+  --color-night-glow: #42d674;
+  --color-night-field: #143622;
+  --color-night-muted: #badba2;
+  --color-night-text: #f1f9dc;
+  --color-night-copy: #e3f0a3;
+  --color-lilac: #80ef80;
+  --color-lilac-soft: #80ef80;
+  --color-lilac-button: #80ef80;
 }
 
+/* Light mode theme variables */
+:root {
+  --background: 70 60% 95%;
+  --foreground: 140 50% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 140 50% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 140 50% 10%;
+  --primary: 140 62% 53%;
+  --primary-foreground: 140 50% 10%;
+  --secondary: 70 72% 88%;
+  --secondary-foreground: 140 50% 10%;
+  --muted: 80 50% 92%;
+  --muted-foreground: 140 20% 30%;
+  --accent: 95 43% 84%;
+  --accent-foreground: 140 50% 18%;
+  --destructive: 0 91% 71%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 95 43% 80%;
+  --input: 95 43% 80%;
+  --ring: 140 62% 53%;
+  --radius: 0.6rem;
+  --sidebar-background: 70 60% 92%;
+  --sidebar-foreground: 140 20% 30%;
+  --sidebar-primary: 140 62% 53%;
+  --sidebar-primary-foreground: 140 50% 10%;
+  --sidebar-accent: 95 43% 84%;
+  --sidebar-accent-foreground: 140 50% 10%;
+  --sidebar-border: 95 43% 80%;
+  --sidebar-ring: 140 62% 53%;
+}
+
+/* Dark mode theme variables */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: 150 40% 9%;
+    --foreground: 80 60% 95%;
+    --card: 150 35% 12%;
+    --card-foreground: 80 60% 95%;
+    --popover: 150 35% 12%;
+    --popover-foreground: 80 60% 95%;
+    --primary: 120 78% 72%;
+    --primary-foreground: 140 50% 10%;
+    --secondary: 150 30% 18%;
+    --secondary-foreground: 80 60% 95%;
+    --muted: 150 30% 15%;
+    --muted-foreground: 95 43% 74%;
+    --accent: 150 30% 21%;
+    --accent-foreground: 80 60% 95%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 150 30% 24%;
+    --input: 150 30% 24%;
+    --ring: 120 78% 72%;
+    --radius: 0.5rem;
+    --sidebar-background: 150 40% 7%;
+    --sidebar-foreground: 95 43% 74%;
+    --sidebar-primary: 120 78% 72%;
+    --sidebar-primary-foreground: 140 50% 10%;
+    --sidebar-accent: 150 30% 16%;
+    --sidebar-accent-foreground: 80 60% 95%;
+    --sidebar-border: 150 30% 20%;
+    --sidebar-ring: 120 78% 72%;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  body {
+    @apply bg-background text-foreground;
+    font-family: "Inter Variable", "Inter", sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.22);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.34);
 }
